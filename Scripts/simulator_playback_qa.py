@@ -12,6 +12,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Thread
 import signal
+import sys
 
 
 def sim(*args, env=None, quiet=False):
@@ -29,13 +30,20 @@ app = next((Path(os.environ["RUNNER_TEMP"]) / "aerio/Build/Products/Debug-iphone
 bundle = plistlib.loads((app / "Info.plist").read_bytes())["CFBundleIdentifier"]
 sim("install", udid, str(app))
 tmp = Path(sim("get_app_container", udid, bundle, "data")) / "tmp"
-cases = json.loads(os.environ.pop("QA_CASES"))
 
 
 def launch(**values):
     child = dict(os.environ)
     child.update({"SIMCTL_CHILD_PLAYER_QA_" + k: v for k, v in values.items()})
     sim("launch", udid, bundle, env=child, quiet=True)
+
+
+if "--clock-only" in sys.argv:
+    from native_clock import measure
+    measure(sim, udid, launch, bundle)
+    raise SystemExit(0)
+
+cases = json.loads(os.environ.pop("QA_CASES"))
 
 
 def library(url):
