@@ -145,6 +145,7 @@ else:
             NSAppTransportSecurity=dict(NSAllowsLocalNetworking=True))))
         subprocess.run(['codesign','--force','--sign','-',str(package)],check=True)
         subprocess.run(sim+['install',udid,str(package)],check=True)
+        subprocess.run(sim+['terminate',udid,'local.qa.webpreview'],check=False,stderr=subprocess.DEVNULL)
         subprocess.run(sim+['launch',udid,'local.qa.webpreview'],check=True,env=dict(os.environ,SIMCTL_CHILD_FIXTURE_URL=url))
 rec=None
 limit=time.monotonic()+130

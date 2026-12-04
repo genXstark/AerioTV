@@ -35,10 +35,9 @@ jobs:
                       target.write_bytes(zip.read(info))
           PY
       - name: macOS Safari
-        if: ${{ !inputs.clock }}
         run: python3 Scripts/apple_web_qa.py mac
       - name: iPhone Safari
-        if: ${{ !cancelled() && !inputs.clock }}
+        if: ${{ !cancelled() }}
         run: python3 Scripts/apple_web_qa.py iphone
       - name: Locate the timestamp fixture encoder
         if: ${{ !cancelled() && inputs.clock }}
