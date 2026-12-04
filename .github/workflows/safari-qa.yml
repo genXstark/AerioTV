@@ -1,5 +1,11 @@
 name: Apple Safari demo
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      clock:
+        description: Measure the timestamped stream and eight-second outage
+        type: boolean
+        default: true
 permissions:
   contents: read
 jobs:
@@ -29,10 +35,20 @@ jobs:
                       target.write_bytes(zip.read(info))
           PY
       - name: macOS Safari
+        if: ${{ !inputs.clock }}
         run: python3 Scripts/apple_web_qa.py mac
       - name: iPhone Safari
-        if: success() || failure()
+        if: ${{ !cancelled() && !inputs.clock }}
         run: python3 Scripts/apple_web_qa.py iphone
+      - name: Locate the timestamp fixture encoder
+        if: ${{ !cancelled() && inputs.clock }}
+        run: command -v ffmpeg || brew install ffmpeg
+      - name: Measure macOS source-to-screen delay and recovery
+        if: ${{ !cancelled() && inputs.clock }}
+        run: python3 Scripts/apple_web_qa.py mac --clock
+      - name: Measure iPhone source-to-screen delay and recovery
+        if: ${{ !cancelled() && inputs.clock }}
+        run: python3 Scripts/apple_web_qa.py iphone --clock
       - name: Save synthetic playback results
         if: always()
         uses: actions/upload-artifact@v4

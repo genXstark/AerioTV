@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+from qa_clock import ClockSignal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
@@ -20,6 +21,7 @@ out.mkdir(exist_ok=True)
 results = {}
 pictures = set()
 started = time.monotonic()
+clock = ClockSignal(Path(os.environ['RUNNER_TEMP'])/'clock-media') if '--clock' in sys.argv else None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -38,7 +40,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url=urlsplit(self.path)
         path=url.path.strip('/')
-        if path=='player_api.php':
+        if clock and path in ('qa/time','qa/held'):
+            self.send(str(time.time_ns()//1_000_000 if path=='qa/time' else clock.held).encode(),'text/plain')
+        elif clock and path=='clock.m3u':
+            self.send(b'#EXTM3U\n#EXTINF:-1,Local latency signal\n/clock-media/clock.m3u8\n','text/plain')
+        elif clock and path.startswith('clock-media/'):
+            media=clock.folder/Path(path).name
+            if media.suffix=='.ts' and clock.resume>time.monotonic():
+                clock.held+=1
+                time.sleep(max(0,clock.resume-time.monotonic()))
+            if media.is_file(): self.send(media.read_bytes(),'video/mp2t' if media.suffix=='.ts' else 'application/vnd.apple.mpegurl')
+            else: self.send_error(404)
+        elif path=='player_api.php':
             action=parse_qs(url.query).get('action',[''])[0]
             now=int(time.time())
             payload={
@@ -72,7 +85,7 @@ class Handler(BaseHTTPRequestHandler):
             try: self.wfile.write(data[a:b+1])
             except (BrokenPipeError,ConnectionResetError): pass
         elif path=='qa-driver.js':
-            self.send(Path('Scripts/safari_fixture.js').read_bytes(),'application/javascript')
+            self.send(Path('Scripts/safari_clock.js' if clock else 'Scripts/safari_fixture.js').read_bytes(),'application/javascript')
         else:
             file=(site/(path or 'index.html')).resolve()
             if not file.is_relative_to(site.resolve()) or not file.is_file():
@@ -83,6 +96,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send(data,mimetypes.guess_type(file)[0] or 'application/octet-stream')
 
     def do_POST(self):
+        if clock and self.path=='/qa/outage':
+            clock.resume=time.monotonic()+8
+            self.send(str(time.time_ns()//1_000_000+8000).encode(),'text/plain')
+            return
         value=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         if self.path=='/qa/result' and value.get('platform') in ('mac','iphone'):
             results[value['platform']]=value
@@ -94,6 +111,8 @@ class Handler(BaseHTTPRequestHandler):
 server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
 threading.Thread(target=server.serve_forever,daemon=True).start()
 platform=sys.argv[1]
+if clock:
+    time.sleep(7)
 url=f'http://127.0.0.1:{server.server_port}/?check={platform}'
 if platform=='mac':
     subprocess.run(['open','-a','Safari',url],check=True)
@@ -120,6 +139,7 @@ if rec:
     rec.wait(timeout=20)
 result=results.get(platform,dict(platform=platform,failed_stage='no result from Safari'))
 print(json.dumps(result),flush=True)
-(out/f'{platform}.json').write_text(json.dumps(result,indent=2))
+(out/(platform+('-clock' if clock else '')+'.json')).write_text(json.dumps(result,indent=2))
 server.shutdown()
+if clock: clock.close()
 sys.exit(int('failed_stage' in result))
