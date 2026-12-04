@@ -692,7 +692,7 @@ struct SetupHandoffRoot: ViewModifier {
     /// is landing: the profile that will be active is not settled yet.
     private var linkHeld: Bool { SetupGate.isLocked || profiles.switching }
 
-    func body(content: Content) -> some View {
+    private func observeSetup(_ content: Content) -> some View {
         content
             .onChange(of: scenePhase, initial: true) { _, phase in center.setForeground(phase == .active) }
             .onChange(of: servers.first(where: \.isActive)?.id, initial: true) { _, _ in
@@ -707,20 +707,27 @@ struct SetupHandoffRoot: ViewModifier {
             .onChange(of: profiles.activeProfileIds) { _, _ in
                 center.canOffer = SetupGate.canSetUpTv(servers.first(where: \.isActive))
             }
-            .onOpenURL { url in
-                // aeriotv://setup from the system camera. Never log the URL.
-                guard url.scheme?.lowercased() == "aeriotv" else { return }
-                guard url.host?.lowercased() == "setup" else {
-                    debugLog("[SETUP] aeriotv link ignored (not setup)")
-                    return
-                }
-                // Same gate as Set up in Settings: a Child profile drops the link;
-                // behind the launch PIN, or while a profile switch lands, it waits
-                // and is checked again for the profile then active (Android parity).
-                center.openLink(url.absoluteString,
-                                allowed: SetupGate.canSetUpTv(servers.first(where: \.isActive)),
-                                locked: linkHeld)
-            }
+
+    }
+
+    private func handleSetupLink(_ url: URL) {
+        // aeriotv://setup from the system camera. Never log the URL.
+        guard url.scheme?.lowercased() == "aeriotv" else { return }
+        guard url.host?.lowercased() == "setup" else {
+            debugLog("[SETUP] aeriotv link ignored (not setup)")
+            return
+        }
+        // Same gate as Set up in Settings: a Child profile drops the link;
+        // behind the launch PIN, or while a profile switch lands, it waits
+        // and is checked again for the profile then active (Android parity).
+        center.openLink(url.absoluteString,
+                        allowed: SetupGate.canSetUpTv(servers.first(where: \.isActive)),
+                        locked: linkHeld)
+    }
+
+    func body(content: Content) -> some View {
+        observeSetup(content)
+            .onOpenURL(perform: handleSetupLink)
             .onChange(of: linkHeld) { _, held in
                 if !held { center.unlocked(allowed: SetupGate.canSetUpTv(servers.first(where: \.isActive))) }
             }

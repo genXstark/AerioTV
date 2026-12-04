@@ -5,6 +5,7 @@ final class WebPreview: NSObject, UIApplicationDelegate {
     var window: UIWindow?
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        application.isIdleTimerDisabled = true
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         let view = WKWebView(frame: .zero, configuration: config)
