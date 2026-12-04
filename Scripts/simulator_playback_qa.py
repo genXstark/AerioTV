@@ -99,9 +99,9 @@ def playback(index, case, folder):
         picture=None
         while not stop.wait(2):
             if first is None: continue
-            screen=folder/"screen.png"
+            screen=folder/"screen.jpg"
             try:
-                sim("io",udid,"screenshot",str(screen),quiet=True)
+                sim("io",udid,"screenshot","--type=jpeg",str(screen),quiet=True)
                 current=subprocess.check_output([str(folder/"thumbnail"),str(screen)])
             except (OSError,subprocess.CalledProcessError):
                 continue
@@ -110,7 +110,7 @@ def playback(index, case, folder):
                 if stats["first_changed_ms"] is None:
                     stats["first_changed_ms"]=round(1000*(time.monotonic()-start))
             if index==0 and stats["samples"]==2:
-                (Path(os.environ["RUNNER_TEMP"])/"native-demo/synthetic-playback.png").write_bytes(screen.read_bytes())
+                (Path(os.environ["RUNNER_TEMP"])/"native-demo/synthetic-playback.jpg").write_bytes(screen.read_bytes())
             picture=current
             stats["samples"]+=1
     observer=Thread(target=observe_picture,daemon=True)

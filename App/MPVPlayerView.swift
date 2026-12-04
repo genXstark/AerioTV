@@ -5849,7 +5849,13 @@ struct MPVPlayerViewRepresentable: UIViewControllerRepresentable {
             // Each option is independently revertable. Pair stays
             // on test/v1.7.x-flash-fix until field-verified.
             setOption(mpv, "demuxer-lavf-o", "fflags=+discardcorrupt")
+            #if os(iOS) && targetEnvironment(simulator)
+            // The simulator decodes video in software. Leave capacity for rendering and audio.
+            let decoderThreads = min(4, max(1, ProcessInfo.processInfo.activeProcessorCount - 1))
+            setOption(mpv, "vd-lavc-threads", String(decoderThreads))
+            #else
             setOption(mpv, "vd-lavc-threads", "1")
+            #endif
 
             // Multiview tiles: set initial `mute` / `pause` as mpv
             // options (not runtime properties) so the first decoded
