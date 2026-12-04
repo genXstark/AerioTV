@@ -71,11 +71,21 @@ def measure(sim, udid, launch, bundle):
     first = previous = None
     launched = False
     try:
-        limit = time.monotonic() + 20
-        while not (clock.folder / 'part4.ts').is_file() and time.monotonic() < limit:
+        manifest = clock.folder / 'clock.m3u8'
+        limit = time.monotonic() + 75
+        while time.monotonic() < limit:
+            if clock.proc.poll() is not None:
+                raise RuntimeError(f'The timestamp encoder exited with status {clock.proc.returncode}')
+            try:
+                complete = manifest.read_text().count('#EXTINF:')
+            except (FileNotFoundError, PermissionError):
+                complete = 0
+            if complete >= 4:
+                break
             time.sleep(.2)
-        if not (clock.folder / 'part4.ts').is_file():
-            raise RuntimeError('The source produced insufficient HLS segments')
+        else:
+            count = len(list(clock.folder.glob('*.ts')))
+            raise RuntimeError(f'The source did not publish four complete segments; {count} segment files exist')
         started = time.monotonic()
         launch(STREAM=f'http://127.0.0.1:{server.server_port}/clock.m3u8', LIVE='1')
         launched = True
@@ -108,6 +118,8 @@ def measure(sim, udid, launch, bundle):
         if readings:
             result.update(median_lower_ms=statistics.median(r[0] for r in readings),
                           median_upper_ms=statistics.median(r[1] for r in readings))
+        if first is None and frame.is_file():
+            shutil.copyfile(frame, out / 'last-generated-picture.png')
         (out / 'native-clock.json').write_text(json.dumps(result, indent=2))
         print(json.dumps(result), flush=True)
         if len(readings) < 12 or not clock.held or fresh is None:
