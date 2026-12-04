@@ -622,7 +622,9 @@ struct AerioApp: App {
         WindowGroup {
             Group {
                 #if os(iOS) && targetEnvironment(simulator) && DEBUG
-                if let raw = ProcessInfo.processInfo.environment["PLAYER_QA_STREAM"], let url = URL(string: raw) {
+                if ProcessInfo.processInfo.environment["PLAYER_QA_LIBRARY"] != nil {
+                    Color.black.task { await SimulatorPlaybackProbe.checkLibrary() }
+                } else if let raw = ProcessInfo.processInfo.environment["PLAYER_QA_STREAM"], let url = URL(string: raw) {
                     SimulatorPlaybackProbe(url: url)
                 } else {
                     AppEntryView()
@@ -2542,6 +2544,32 @@ enum RewindExitSweep {
 
 #if os(iOS) && targetEnvironment(simulator) && DEBUG
 private struct SimulatorPlaybackProbe: View {
+    static func checkLibrary() async {
+        let env = ProcessInfo.processInfo.environment
+        guard let base = env["PLAYER_QA_LIBRARY"], let user = env["PLAYER_QA_USER"],
+              let password = env["PLAYER_QA_PASSWORD"], let channel = env["PLAYER_QA_CHANNEL"] else { return }
+        let api = XtreamCodesAPI(baseURL: base, username: user, password: password)
+        var results: [String: Int] = [:]
+        do {
+            let account = try await api.verifyConnection()
+            results["active"] = account.userInfo.status.lowercased() == "active" ? 1 : 0
+        } catch { results["active"] = -1 }
+        do { results["live"] = try await api.getLiveStreams().count } catch { results["live"] = -1 }
+        do { results["guide"] = try await api.getEPG(streamID: channel).epgListings.count } catch { results["guide"] = -1 }
+        do {
+            let movies = try await api.getVODStreams()
+            results["movies"] = movies.count
+            if let first = movies.first, let url = api.vodStreamURL(for: first) {
+                // Only the relative title identifier leaves this process.
+                try url.lastPathComponent.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("qa-movie"),
+                                                atomically: true, encoding: .utf8)
+            }
+        } catch { results["movies"] = -1 }
+        do { results["series"] = try await api.getSeries().count } catch { results["series"] = -1 }
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent("qa-library")
+        try? JSONEncoder().encode(results).write(to: destination, options: .atomic)
+    }
+
     let url: URL
     @StateObject private var progress = PlayerProgressStore()
     @StateObject private var attempts = AttemptLogStore()
