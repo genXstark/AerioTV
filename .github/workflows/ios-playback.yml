@@ -1,5 +1,8 @@
 name: iPhone simulator playback
 on: workflow_dispatch
+concurrency:
+  group: wolves-review-provider-slots
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
