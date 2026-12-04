@@ -5,6 +5,8 @@ permissions:
 jobs:
   playback:
     runs-on: macos-15-intel
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
