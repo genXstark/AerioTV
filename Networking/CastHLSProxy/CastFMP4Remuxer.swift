@@ -2127,8 +2127,9 @@ final class CastFMP4Remuxer {
             specific.append(0) // reserved(3), num_dep_sub(4) = 0, reserved(1)
         } else {
             specific.append(UInt8((c.fscod << 6) | (c.bsid << 1) | (c.bsmod >> 2)))
-            specific.append(UInt8(((c.bsmod & 0x03) << 6) | (c.acmod << 3)
-                | (c.lfeon << 2) | ((c.bitRateCode >> 3) & 0x03)))
+            let modeBits = ((c.bsmod & 0x03) << 6) | (c.acmod << 3)
+            let rateBits = (c.lfeon << 2) | ((c.bitRateCode >> 3) & 0x03)
+            specific.append(UInt8(modeBits | rateBits))
             specific.append(UInt8((c.bitRateCode & 0x07) << 5))
         }
         let configBox = box(c.codec == .eac3 ? "dec3" : "dac3", specific)
