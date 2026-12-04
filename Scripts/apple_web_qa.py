@@ -225,7 +225,7 @@ if platform=='iphone' and '--capture' in sys.argv:
     capture_thread.start()
 recorder_ready.set()
 print('Waiting for playback measurements from '+client,flush=True)
-limit=time.monotonic()+(210 if provider else 130)
+limit=time.monotonic()+(210 if provider else 165 if clock else 130)
 while platform not in results and time.monotonic()<limit:
     if platform in pictures and '--capture' in sys.argv:
         pictures.remove(platform)
