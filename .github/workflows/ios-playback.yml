@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   playback:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
