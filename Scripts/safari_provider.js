@@ -75,7 +75,16 @@
     await until(()=>$('#programme-list p'),10000);
     result.schedule_rows=$('#programme-list').children.length;
     $('#programme .close').click();
-    await measure('live',row);
+    stage='time grid';
+    $('#open-grid').click();
+    const programme=()=>Array.from(document.querySelectorAll('.grid-stations')).find(station=>
+      station.getAttribute('aria-label')===channel.name)?.querySelector('.grid-programme.on-air');
+    await until(()=>$('#time-guide').open && programme(),16000);
+    result.grid_programmes=document.querySelectorAll('.grid-programme').length;
+    stage='live';
+    await measure('live',programme());
+    result.guide_tuned_channel=!$('#time-guide').open && $('#channel').textContent===channel.name;
+    if(!result.guide_tuned_channel)throw Error('different channel selected');
     for(const [view,term] of [['movies',access.movie],['series',access.series]]){
       stage=view;
       try{

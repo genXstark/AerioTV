@@ -116,20 +116,37 @@ final class InstallTests: XCTestCase {
         if standalone.exists && standalone.isHittable && standalone.value as? String == "0" { standalone.tap() }
         let addButton = safari.buttons["Add"].firstMatch
         let systemAdd = springboard.buttons["Add"].firstMatch
-        let addDeadline = Date().addingTimeInterval(15)
-        while !visible(addButton) && !visible(systemAdd) && Date() < addDeadline { Thread.sleep(forTimeInterval: 0.3) }
-        if visible(addButton) || visible(systemAdd) { (visible(addButton) ? addButton : systemAdd).tap() }
-        else if let add = visibleWords(["add"], above: 0.4) { add.tap() }
-        else { XCTFail("The system did not show the Add confirmation"); return }
-        if !safari.wait(for: .runningBackground, timeout: 2) { XCUIDevice.shared.press(.home) }
+        func enabled(_ button: XCUIElement) -> Bool { visible(button) && button.isEnabled }
+        let addDeadline = Date().addingTimeInterval(65)
+        while !enabled(addButton) && !enabled(systemAdd) && Date() < addDeadline {
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertTrue(enabled(addButton) || enabled(systemAdd), "The Add confirmation did not become enabled")
+        let confirm = enabled(addButton) ? addButton : systemAdd
+        tapFrame(confirm)
+        let dismissDeadline = Date().addingTimeInterval(50)
+        while visible(confirm) && Date() < dismissDeadline {
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertFalse(visible(confirm), "Add to Home Screen was still on screen after confirmation")
+        if safari.state == .runningForeground { XCUIDevice.shared.press(.home) }
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let icon = board.icons.matching(NSPredicate(format: "label CONTAINS[c] 'Wolves TV'")).firstMatch
-        for _ in 0..<4 {
-            if icon.exists && icon.isHittable { break }
-            board.swipeLeft()
+        var launched = false
+        // New devices can land on either Home page. Check each one after icons settle.
+        for page in 0..<5 {
+            if icon.waitForExistence(timeout: 4) && icon.isHittable { icon.tap(); launched = true; break }
+            if page == 0 { board.swipeRight() } else { board.swipeLeft() }
         }
-        XCTAssertTrue(icon.exists && icon.isHittable, board.debugDescription)
-        icon.tap()
+        if !launched {
+            let search = board.searchFields.firstMatch
+            if search.waitForExistence(timeout: 5) && search.isHittable {
+                search.tap(); search.typeText("Wolves TV")
+                let match = board.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Wolves TV'")).firstMatch
+                if match.waitForExistence(timeout: 12) && match.isHittable { match.tap(); launched = true }
+            }
+        }
+        XCTAssertTrue(launched, "The installed Wolves TV icon was not available in SpringBoard")
         // The host verifies that this URL starts in standalone mode after tapping the installed icon.
 #else
         let safari = XCUIApplication(bundleIdentifier: "com.apple.Safari")
