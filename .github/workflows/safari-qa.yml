@@ -2,6 +2,10 @@ name: Apple Safari demo
 on:
   workflow_dispatch:
     inputs:
+      apple_silicon:
+        description: Run on a standard Apple Silicon Mac
+        type: boolean
+        default: true
       clock:
         description: Measure the timestamped stream and eight-second outage
         type: boolean
@@ -17,7 +21,7 @@ permissions:
   contents: read
 jobs:
   safari:
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.apple_silicon && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -30,7 +34,7 @@ jobs:
           set -eu
           export QA_SITE_KEY="$(python3 -c 'import json,os; print(json.loads(os.environ["QA_CASES"])[0]["site_key"])')"
           "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/web-qa.enc -out "$RUNNER_TEMP/qa-site.zip" -pass env:QA_SITE_KEY
-          echo "68beb463c479a6a1c66589ee6ba235fbb355eac5119a247424b7de512ce405df  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
+          echo "822e043c820a9ceeacbece5f5b44a765997f947534a75d04b2d504a40479d1ec  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
           python3 - <<'PY'
           import os, zipfile
           from pathlib import Path

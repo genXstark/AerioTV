@@ -15,7 +15,8 @@
       firstPicture=video.requestVideoFrameCallback(now=>{metrics.first_frame_ms=Math.round(now-start)});
       await until(()=>video.readyState>=2&&!video.paused&&video.currentTime>0,25000);
       metrics.ready_ms=Math.round(performance.now()-start);
-      metrics.compatible_hls=video.currentSrc.includes('/_local/media/');
+      metrics.compatible_hls=Boolean(localKey);
+      metrics.player=engine?'hls.js':'Safari';
       const pos=video.currentTime;
       let frames=0,prev=performance.now(),gap=0,waits=0,id,waitAt=null,waitMs=0;
       let oldPixels=null,changes=0,pixelReadable=false;
@@ -40,7 +41,16 @@
       Object.assign(metrics,{frames,waits,wait_ms:Math.round(waitMs),changed_picture_samples:pixelReadable?changes:null,max_observed_frame_gap_ms:Math.round(gap),media_seconds:+(video.currentTime-pos).toFixed(2)});
       if(frames<10||metrics.media_seconds<(kind==='live'?27:10))metrics.failed=true;
     }catch{metrics.failed=true;metrics.media_error=video.error?.code||0}
-    finally{if(firstPicture!==null)video.cancelVideoFrameCallback(firstPicture);video.pause()}
+    finally{
+      metrics.ready_state=video.readyState;metrics.width=video.videoWidth;metrics.height=video.videoHeight;
+      metrics.buffered_ahead_s=0;
+      for(let n=0;n<video.buffered.length;n++){
+        if(video.buffered.start(n)<=video.currentTime && video.buffered.end(n)>=video.currentTime)
+          metrics.buffered_ahead_s=+(video.buffered.end(n)-video.currentTime).toFixed(2);
+      }
+      if(firstPicture!==null)video.cancelVideoFrameCallback(firstPicture);
+      video.pause();
+    }
   }
   let stage='login';
   try{
