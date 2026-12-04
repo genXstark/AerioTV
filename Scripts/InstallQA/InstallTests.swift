@@ -1,4 +1,7 @@
 import XCTest
+#if os(iOS)
+import Vision
+#endif
 final class InstallTests: XCTestCase {
     func testInstall() throws {
         continueAfterFailure = false
@@ -46,21 +49,64 @@ final class InstallTests: XCTestCase {
             NSPredicate(format: "label ==[c] 'Add to Home Screen'")
         ).firstMatch
         func visible(_ item: XCUIElement) -> Bool { item.exists && item.isHittable }
-        for _ in 0..<5 {
-            if visible(home) || visible(systemHome) { break }
-            let expand = action("View More")
-            if visible(expand) { expand.tap() } else { safari.swipeUp() }
+        // The Share sheet can live in a separate system process. Safari then exposes
+        // its container but none of the visible actions below it to XCTest.
+        func visibleWords(_ wanted: [String], above: CGFloat = 1) -> XCUICoordinate? {
+            guard let image = XCUIScreen.main.screenshot().image.cgImage else { return nil }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.recognitionLanguages = ["en-US"]
+            guard (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil else { return nil }
+            for observation in request.results ?? [] {
+                guard let word = observation.topCandidates(1).first else { continue }
+                let text = word.string.trimmingCharacters(in: .punctuationCharacters).lowercased()
+                let box = observation.boundingBox
+                if wanted.contains(text), 1 - box.midY < above {
+                    return safari.coordinate(withNormalizedOffset: CGVector(dx: box.midX, dy: 1 - box.midY))
+                }
+            }
+            return nil
         }
-        XCTAssertTrue(visible(home) || visible(systemHome), safari.debugDescription)
-        (visible(home) ? home : systemHome).tap()
+        var choseHome = false
+        let shareDeadline = Date().addingTimeInterval(115)
+        while Date() < shareDeadline {
+            if visible(home) || visible(systemHome) {
+                (visible(home) ? home : systemHome).tap()
+                choseHome = true
+                break
+            }
+            if let target = visibleWords(["add to home screen"]) {
+                target.tap()
+                choseHome = true
+                break
+            }
+            if let more = visibleWords(["view more", "show more"]) {
+                more.tap()
+            } else if visibleWords(["copy", "add bookmark", "add to favorites", "edit actions"]) != nil {
+                let start = safari.coordinate(withNormalizedOffset: CGVector(dx: 0.53, dy: 0.86))
+                let end = safari.coordinate(withNormalizedOffset: CGVector(dx: 0.53, dy: 0.35))
+                start.press(forDuration: 0.1, thenDragTo: end)
+            } else {
+                // Allow the system service to finish rendering its initial empty container.
+                Thread.sleep(forTimeInterval: 1)
+            }
+        }
+        if !choseHome {
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = "Share sheet at timeout"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        XCTAssertTrue(choseHome, "The system Share sheet did not expose Add to Home Screen")
         let standalone = safari.switches["Open as Web App"].firstMatch
         if standalone.exists && standalone.isHittable && standalone.value as? String == "0" { standalone.tap() }
         let addButton = safari.buttons["Add"].firstMatch
         let systemAdd = springboard.buttons["Add"].firstMatch
         let addDeadline = Date().addingTimeInterval(15)
         while !visible(addButton) && !visible(systemAdd) && Date() < addDeadline { Thread.sleep(forTimeInterval: 0.3) }
-        XCTAssertTrue(visible(addButton) || visible(systemAdd), safari.debugDescription)
-        (visible(addButton) ? addButton : systemAdd).tap()
+        if visible(addButton) || visible(systemAdd) { (visible(addButton) ? addButton : systemAdd).tap() }
+        else if let add = visibleWords(["add"], above: 0.4) { add.tap() }
+        else { XCTFail("The system did not show the Add confirmation"); return }
         if !safari.wait(for: .runningBackground, timeout: 2) { XCUIDevice.shared.press(.home) }
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let icon = board.icons.matching(NSPredicate(format: "label CONTAINS[c] 'Wolves TV'")).firstMatch
