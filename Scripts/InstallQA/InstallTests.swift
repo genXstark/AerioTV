@@ -55,12 +55,12 @@ final class InstallTests: XCTestCase {
         (visible(home) ? home : systemHome).tap()
         let standalone = safari.switches["Open as Web App"].firstMatch
         if standalone.exists && standalone.isHittable && standalone.value as? String == "0" { standalone.tap() }
-        let add = safari.buttons["Add"].firstMatch
+        let addButton = safari.buttons["Add"].firstMatch
         let systemAdd = springboard.buttons["Add"].firstMatch
         let addDeadline = Date().addingTimeInterval(15)
-        while !visible(add) && !visible(systemAdd) && Date() < addDeadline { Thread.sleep(forTimeInterval: 0.3) }
-        XCTAssertTrue(visible(add) || visible(systemAdd), safari.debugDescription)
-        (visible(add) ? add : systemAdd).tap()
+        while !visible(addButton) && !visible(systemAdd) && Date() < addDeadline { Thread.sleep(forTimeInterval: 0.3) }
+        XCTAssertTrue(visible(addButton) || visible(systemAdd), safari.debugDescription)
+        (visible(addButton) ? addButton : systemAdd).tap()
         if !safari.wait(for: .runningBackground, timeout: 2) { XCUIDevice.shared.press(.home) }
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let icon = board.icons.matching(NSPredicate(format: "label CONTAINS[c] 'Wolves TV'")).firstMatch
@@ -88,6 +88,6 @@ final class InstallTests: XCTestCase {
         let photo = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         photo.name = "Installed Wolves TV"
         photo.lifetime = .keepAlways
-        add(photo)
+        self.add(photo)
     }
 }
