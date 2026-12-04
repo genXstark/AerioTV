@@ -1,0 +1,48 @@
+name: Wolves TV native preview
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: macos-26-intel
+    timeout-minutes: 55
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare the Wolves TV simulator app
+        env:
+          QA_CASES: ${{ secrets.QA_CASES }}
+        run: |
+          set -eu
+          export QA_SITE_KEY="$(python3 -c 'import json,os; print(json.loads(os.environ["QA_CASES"])[0]["site_key"])')"
+          "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/web-qa.enc -pass env:QA_SITE_KEY | python3 -c 'import io,os,sys,zipfile,pathlib; z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); pathlib.Path(os.environ["RUNNER_TEMP"],"wolvestv.png").write_bytes(z.read("site/icons/Icon-512.png"))'
+          python3 Scripts/prepare_native_preview.py . "$RUNNER_TEMP/wolvestv.png"
+      - name: Build the iPhone simulator app
+        run: |
+          set -eu
+          pod install
+          xcodebuild -quiet -workspace Aerio.xcworkspace -scheme Aerio_iOS -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/aerio" 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO build
+      - name: Open the branded setup and play a generated film
+        run: python3 Scripts/simulator_playback_qa.py --preview
+      - name: Protect the simulator package and visual evidence
+        if: ${{ !cancelled() }}
+        env:
+          QA_CASES: ${{ secrets.QA_CASES }}
+        run: |
+          set -eu
+          export QA_SITE_KEY="$(python3 -c 'import json,os; print(json.loads(os.environ["QA_CASES"])[0]["site_key"])')"
+          app="$(find "$RUNNER_TEMP/aerio/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)"
+          test -n "$app"
+          mkdir -p "$RUNNER_TEMP/native-demo"
+          ditto "$app" "$RUNNER_TEMP/native-demo/Wolves TV.app"
+          ditto -c -k "$RUNNER_TEMP/native-demo" "$RUNNER_TEMP/native-preview.zip"
+          "$(brew --prefix openssl@3)/bin/openssl" enc -aes-256-cbc -pbkdf2 -iter 100000 -in "$RUNNER_TEMP/native-preview.zip" -out "$RUNNER_TEMP/native-preview.enc" -pass env:QA_SITE_KEY
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: native-review
+          path: ${{ runner.temp }}/native-preview.enc
+          retention-days: 2
