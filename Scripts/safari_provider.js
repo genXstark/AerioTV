@@ -48,6 +48,7 @@
         if(video.buffered.start(n)<=video.currentTime && video.buffered.end(n)>=video.currentTime)
           metrics.buffered_ahead_s=+(video.buffered.end(n)-video.currentTime).toFixed(2);
       }
+      metrics.final_player=engine?'hls.js':'Safari';
       if(firstPicture!==null)video.cancelVideoFrameCallback(firstPicture);
       video.pause();
     }

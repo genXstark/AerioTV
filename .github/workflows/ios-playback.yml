@@ -2,6 +2,10 @@ name: iPhone simulator playback
 on:
   workflow_dispatch:
     inputs:
+      apple_silicon:
+        description: Use a standard Apple Silicon simulator host
+        type: boolean
+        default: true
       clock_only:
         description: Measure the generated source clock on the native iPhone player
         type: boolean
@@ -13,7 +17,7 @@ permissions:
   contents: read
 jobs:
   playback:
-    runs-on: macos-26-intel
+    runs-on: ${{ inputs.apple_silicon && 'macos-26' || 'macos-26-intel' }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     timeout-minutes: 62
@@ -21,7 +25,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build Aerio for the simulator
+      - name: Prepare the Wolves TV simulator app
+        env:
+          QA_CASES: ${{ secrets.QA_CASES }}
+        run: |
+          set -eu
+          export QA_SITE_KEY="$(python3 -c 'import json,os; print(json.loads(os.environ["QA_CASES"])[0]["site_key"])')"
+          "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/web-qa.enc -pass env:QA_SITE_KEY | python3 -c 'import io,os,sys,zipfile,pathlib; z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); pathlib.Path(os.environ["RUNNER_TEMP"],"wolvestv.png").write_bytes(z.read("site/icons/Icon-512.png"))'
+          python3 Scripts/prepare_native_preview.py . "$RUNNER_TEMP/wolvestv.png"
+      - name: Build Wolves TV for the simulator
         shell: bash
         run: |
           set -eu
