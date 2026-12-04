@@ -18,9 +18,16 @@ def boot_simulator():
         raise RuntimeError("No installed iPhone simulator")
     udid = device["udid"]
     developer = os.environ.get("DEVELOPER_DIR") or subprocess.check_output(["xcode-select", "-p"], text=True).strip()
+    # Simulator.app auto-boots its selected phone. Have simctl finish booting
+    # first so two services cannot race to boot the same device.
+    boot = subprocess.run(sim + ["bootstatus", udid, "-b"], timeout=600,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if boot.returncode:
+        if "current state: Booted" not in boot.stderr:
+            raise RuntimeError("iPhone boot failed: " + boot.stderr.strip())
+        subprocess.run(sim + ["bootstatus", udid], check=True, timeout=600, stdout=subprocess.DEVNULL)
     subprocess.run(["open", "-a", str(Path(developer) / "Applications/Simulator.app"),
                     "--args", "-CurrentDeviceUDID", udid], check=True, timeout=60)
-    subprocess.run(sim + ["bootstatus", udid, "-b"], check=True, timeout=600, stdout=subprocess.DEVNULL)
     print(f"{device['name']} booted on {runtime}", flush=True)
     return udid
 
