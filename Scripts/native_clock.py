@@ -15,10 +15,11 @@ import time
 from qa_clock import ClockSignal
 
 
-def timestamp(pixels, width, now):
+def timestamp(pixels, width, now, band=(0, 1)):
     """Recover the fixture's 64-bit barcode inside a letterboxed or full-screen picture."""
     height = len(pixels) // width
-    for y in sorted(range(8, height - 8, 7), key=lambda n: abs(n - height / 2)):
+    low, high = max(1, int(height * band[0])), min(height - 1, int(height * band[1]))
+    for y in sorted(range(low, high, 4), key=lambda n: abs(n - (low + high) / 2)):
         row = pixels[y * width:(y + 1) * width]
         transitions = [x for x in range(1, width) if (row[x] > 128) != (row[x - 1] > 128)]
         for i in range(len(transitions) - 4):
@@ -51,10 +52,18 @@ def measure(sim, udid, launch, bundle):
     out = temp / 'native-demo'
     out.mkdir(exist_ok=True)
     clock = ClockSignal(temp / 'native-clock-hls')
+    hold_next = threading.Event()
+    hold_lock = threading.Lock()
+    released = None
 
     class Media(SimpleHTTPRequestHandler):
         def do_GET(self):
+            nonlocal released
             if re.fullmatch(r'/part\d+\.ts', self.path):
+                with hold_lock:
+                    if hold_next.is_set() and released is None:
+                        clock.resume = time.monotonic() + 8
+                        released = time.time_ns() // 1_000_000 + 8000
                 delay = clock.resume - time.monotonic()
                 if delay > 0:
                     clock.held += 1
@@ -67,7 +76,7 @@ def measure(sim, udid, launch, bundle):
     server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Media, directory=str(clock.folder)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     readings = []
-    released = fresh = None
+    fresh = None
     first = previous = None
     launched = False
     try:
@@ -87,39 +96,48 @@ def measure(sim, udid, launch, bundle):
             count = len(list(clock.folder.glob('*.ts')))
             raise RuntimeError(f'The source did not publish four complete segments; {count} segment files exist')
         started = time.monotonic()
-        launch(STREAM=f'http://127.0.0.1:{server.server_port}/clock.m3u8', LIVE='1')
+        launch(STREAM=f'http://127.0.0.1:{server.server_port}/clock.m3u8', LIVE='1', CLOCK='1')
         launched = True
-        limit = time.monotonic() + 160
+        limit = time.monotonic() + 480
+        frame = temp / 'native-clock-screen.jpg'
         while time.monotonic() < limit:
-            frame = temp / 'native-clock-screen.png'
             begin = time.time_ns() // 1_000_000
-            sim('io', udid, 'screenshot', str(frame), quiet=True)
+            sim('io', udid, 'screenshot', '--type=jpeg', str(frame), quiet=True)
             end = time.time_ns() // 1_000_000
-            pixels = subprocess.check_output(['ffmpeg','-v','error','-i',str(frame),'-vf','scale=480:-2',
-                                              '-frames:v','1','-f','rawvideo','-pix_fmt','gray','pipe:1'])
-            stamp = timestamp(pixels, 480, end)
-            if stamp is not None and stamp != previous:
-                previous = stamp
-                if first is None:
-                    first = round(1000 * (time.monotonic() - started))
-                    shutil.copyfile(frame, out / 'native-clock.png')
-                if released is None:
-                    readings.append((max(0, begin - stamp), end - stamp))
-                    if len(readings) == 12:
-                        clock.resume = time.monotonic() + 8
-                        released = time.time_ns() // 1_000_000 + 8000
-                elif stamp >= released:
-                    fresh = end - released
-                    break
-            time.sleep(.3)
+            pixels = subprocess.check_output(['ffmpeg','-v','error','-threads','1','-i',str(frame),
+                                              '-vf','scale=480:-2','-frames:v','1','-threads','1',
+                                              '-f','rawvideo','-pix_fmt','gray','pipe:1'],timeout=25)
+            source = timestamp(pixels, 480, end, (.32,.68))
+            display = timestamp(pixels, 480, end, (.73,.98))
+            # Permit one second of scheduling jitter in the independent display clock.
+            if source is None or display is None or source == previous or not begin-1000 <= display <= end+100:
+                time.sleep(.15)
+                continue
+            if display < source:
+                continue
+            previous = source
+            if first is None:
+                first = round(1000 * (time.monotonic() - started))
+                shutil.copyfile(frame, out / 'native-clock.jpg')
+            if not hold_next.is_set():
+                readings.append(dict(source_ms=source, display_ms=display, source_to_display_ms=display-source,
+                                     capture_lower_ms=max(0,begin-source),capture_upper_ms=end-source))
+                if len(readings) == 12:
+                    hold_next.set()
+            elif released is not None and source >= released:
+                fresh = display - released
+                break
+            time.sleep(.15)
         result = dict(client='Aerio native MPV on iPhone Simulator', baseline_samples=len(readings),
                       first_decoded_screenshot_ms=first, held_requests=clock.held, outage_seconds=8,
-                      first_post_outage_source_picture_ms=fresh)
+                      first_post_outage_source_picture_ms=fresh, reference_refresh_ms=100,
+                      paired_picture_readings=readings)
         if readings:
-            result.update(median_lower_ms=statistics.median(r[0] for r in readings),
-                          median_upper_ms=statistics.median(r[1] for r in readings))
+            result.update(median_source_to_display_ms=statistics.median(r['source_to_display_ms'] for r in readings),
+                          median_lower_ms=statistics.median(r['capture_lower_ms'] for r in readings),
+                          median_upper_ms=statistics.median(r['capture_upper_ms'] for r in readings))
         if first is None and frame.is_file():
-            shutil.copyfile(frame, out / 'last-generated-picture.png')
+            shutil.copyfile(frame, out / 'last-generated-picture.jpg')
         (out / 'native-clock.json').write_text(json.dumps(result, indent=2))
         print(json.dumps(result), flush=True)
         if len(readings) < 12 or not clock.held or fresh is None:

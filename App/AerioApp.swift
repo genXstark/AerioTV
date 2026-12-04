@@ -2581,6 +2581,31 @@ private struct SimulatorPlaybackProbe: View {
             nowPlayingTitle: "Playback test", nowPlayingSubtitle: nil, nowPlayingArtworkURL: nil,
             progressStore: progress, logStore: attempts, onFatalError: { _ in }
         )
+        .overlay(alignment: .bottom) {
+            if ProcessInfo.processInfo.environment["PLAYER_QA_CLOCK"] == "1" {
+                TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+                    Canvas { context, size in
+                        let stamp = UInt64(Date().timeIntervalSince1970 * 1000)
+                        let data: [UInt8] = (0..<6).map { i in
+                            UInt8(truncatingIfNeeded: stamp >> ((5 - i) * 8))
+                        }
+                        let payload = [UInt8(180)] + data + [data.reduce(UInt8(0)) { $0 ^ $1 }]
+                        context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
+                        let cell = size.width / 80
+                        for (byte, value) in payload.enumerated() {
+                            for bit in 0..<8 where value & (1 << (7 - bit)) != 0 {
+                                let x = CGFloat(8 + byte * 8 + bit) * cell
+                                context.fill(Path(CGRect(x: x, y: 0, width: cell, height: size.height)),
+                                             with: .color(.white))
+                            }
+                        }
+                    }
+                }
+                .frame(height: 24)
+                .padding(.bottom, 16)
+                .allowsHitTesting(false)
+            }
+        }
     }
 }
 #endif
