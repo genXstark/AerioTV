@@ -69,6 +69,7 @@
     search(channel.name);
     const row=$('#rows .row[data-stream="'+access.channel+'"]');
     if(!row)throw Error();
+    row.scrollIntoView({block:'center'});
     try{await until(()=>/Now ·|\d+:\d+/.test(row.textContent),8000);result.guide=true}catch{result.guide=false}
     row.parentElement.querySelector('.programme-button').click();
     await until(()=>$('#programme-list p'),10000);
