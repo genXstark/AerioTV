@@ -61,7 +61,9 @@ try:
         simulator = Path(developer)/'Applications/Simulator.app'
         run('open','-a',str(simulator),'--args','-CurrentDeviceUDID',udid)
         run('xcrun','simctl','bootstatus',udid,'-b',timeout=680,stdout=subprocess.DEVNULL)
-        run('xcrun','simctl','launch',udid,'com.apple.mobilesafari',timeout=60,stdout=subprocess.DEVNULL)
+        # The test opens Safari via the host app's button. A second cold launch
+        # here can hang before XCTest even starts on a hosted Intel simulator.
+        print('Simulator is ready for the Home Screen installation test', flush=True)
         destination='platform=iOS Simulator,id='+udid
     with tempfile.TemporaryDirectory() as work:
         root=Path(work)
