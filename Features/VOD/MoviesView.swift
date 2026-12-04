@@ -576,57 +576,98 @@ struct MoviesView: View {
     private var vodPageContent: some View {
         let _ = TabProbe.body("MoviesView")
         NavigationStack(path: $navPath) {
-            ZStack {
-                Color.appBackground.ignoresSafeArea()
+            movieLibrarySearch
+            .fullScreenCover(item: $resumePlayingURL) { wrapper in
+                PlayerView(
+                    urls: [wrapper.url],
+                    title: resumePlayingTitle,
+                    headers: resumePlayingHeaders,
+                    isLive: false,
+                    artworkURL: resumePosterURL.flatMap { URL(string: $0) },
+                    vodID: resumeVodID,
+                    vodPosterURL: resumePosterURL,
+                    vodServerID: resumeServerID,
+                    vodType: progressType,
+                    resumePositionMs: resumePositionMs,
+                    vodVersionOptions: resumeVersionOptions,
+                    vodSelectedVersionID: VODVersionSelectionStore
+                        .selection(forKey: resumeVersionSelectionKey),
+                    vodVersionSelectionKey: resumeVersionSelectionKey
+                )
+                .onDisappear { isPlaying = false }
+            }
+            // Leaving this tab, or entering the fullscreen player, cancels
+            // and closes search (Logan 2026-09-16).
+            .onDismissSearch {
+                #if os(iOS)
+                iosSearchFocused = false
+                #endif
+                guard showSearchField || !searchText.isEmpty else { return }
+                showSearchField = false
+                searchText = ""
+                selectedProviderID = nil
+                personMatchName = nil
+                personMatches = []
+            }
+        }
+    }
 
-                if libraryCount == 0 && (isLoadingLibrary || (!hasLoadedLibrary && libraryError == nil)) {
-                    // Before the first sweep of this session has run (the
-                    // series sweep starts after the movie one), this is
-                    // "loading", not "No TV Shows" (Logan 2026-09-04).
-                    LoadingView(message: "Loading \(kindLower)…")
-                } else if let err = libraryError, libraryCount == 0 {
-                    errorView(err)
-                } else if libraryCount == 0 {
-                    emptyState
-                } else {
-                    content
-                }
+    private var movieLibraryNavigation: some View {
+        ZStack {
+            Color.appBackground.ignoresSafeArea()
+
+            if libraryCount == 0 && (isLoadingLibrary || (!hasLoadedLibrary && libraryError == nil)) {
+                // Before the first sweep of this session has run (the
+                // series sweep starts after the movie one), this is
+                // "loading", not "No TV Shows" (Logan 2026-09-04).
+                LoadingView(message: "Loading \(kindLower)…")
+            } else if let err = libraryError, libraryCount == 0 {
+                errorView(err)
+            } else if libraryCount == 0 {
+                emptyState
+            } else {
+                content
             }
-            .navigationDestination(for: VODDisplayItem.self) { item in
-                VODDetailView(item: item, isPlaying: $isPlaying)
-                    // Nested pushes (Related, Known For) append to THIS path.
-                    // A detail's own navigationDestination(item:) pushing a
-                    // value already in the path wedged the stack (Logan
-                    // 2026-09-04 16:11/16:14: A -> Related B -> Related A hung).
-                    .environment(\.vodPushHandler, pushRouter)
-            }
-            #if os(iOS)
-            // No .navigationTitle on iOS, OnDemandView hosts the
-            // Movies / Series pill selector above this view and the
-            // pills serve as the section identifier. A title here
-            // would duplicate the header.
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbarBackground(Color.appBackground, for: .navigationBar)
-            #if os(tvOS)
-            // Assert the tab bar visible at the grid root so popping a pushed
-            // VODDetailView (which hides it) restores it on tvOS 27. Hidden
-            // while the library is scrolled down (Logan 2026-09-03: the grid
-            // gets the whole screen); scrolling back near the top restores it.
-            // Also hidden while a detail is pushed: the detail's own
-            // .toolbar(.hidden) did not win over this root assertion on
-            // tvOS 27 (bar stayed on the movie page, Logan 2026-09-04).
-            .toolbar((tvTabBarHidden || !navPath.isEmpty) ? .hidden : .visible, for: .tabBar)
-            #endif
-            #if os(iOS)
-            // Phone pass (Logan 2026-09-05): no navigation bar; the hero
-            // starts under the status bar. Search is an inline pill field
-            // under the library header, where the search circle is, like
-            // Android (Logan 2026-09-09); the page scrolls the header to
-            // the top so the results land in view.
-            // iPhone Duo vertical bar: the bar stays on to carry the actions.
-            .aerioPhoneNavigationBarHidden()
-            #endif
+        }
+        .navigationDestination(for: VODDisplayItem.self) { item in
+            VODDetailView(item: item, isPlaying: $isPlaying)
+                // Nested pushes (Related, Known For) append to THIS path.
+                // A detail's own navigationDestination(item:) pushing a
+                // value already in the path wedged the stack (Logan
+                // 2026-09-04 16:11/16:14: A -> Related B -> Related A hung).
+                .environment(\.vodPushHandler, pushRouter)
+        }
+        #if os(iOS)
+        // No .navigationTitle on iOS, OnDemandView hosts the
+        // Movies / Series pill selector above this view and the
+        // pills serve as the section identifier. A title here
+        // would duplicate the header.
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbarBackground(Color.appBackground, for: .navigationBar)
+        #if os(tvOS)
+        // Assert the tab bar visible at the grid root so popping a pushed
+        // VODDetailView (which hides it) restores it on tvOS 27. Hidden
+        // while the library is scrolled down (Logan 2026-09-03: the grid
+        // gets the whole screen); scrolling back near the top restores it.
+        // Also hidden while a detail is pushed: the detail's own
+        // .toolbar(.hidden) did not win over this root assertion on
+        // tvOS 27 (bar stayed on the movie page, Logan 2026-09-04).
+        .toolbar((tvTabBarHidden || !navPath.isEmpty) ? .hidden : .visible, for: .tabBar)
+        #endif
+        #if os(iOS)
+        // Phone pass (Logan 2026-09-05): no navigation bar; the hero
+        // starts under the status bar. Search is an inline pill field
+        // under the library header, where the search circle is, like
+        // Android (Logan 2026-09-09); the page scrolls the header to
+        // the top so the results land in view.
+        // iPhone Duo vertical bar: the bar stays on to carry the actions.
+        .aerioPhoneNavigationBarHidden()
+        #endif
+    }
+
+    private var movieLibraryUpdates: some View {
+        movieLibraryNavigation
             .task(id: libraryKey) {
                 // The filter and the sort run in SQL and hand back row ids
                 // plus rail buckets, never rows: about 9 bytes per title, so
@@ -686,6 +727,10 @@ struct MoviesView: View {
             .onChange(of: TMDBArtCache.shared.version) { _, _ in heroPages = heroPages.map { applyBackdrop($0) } }
             .onChange(of: watchlistKey) { _, _ in refreshWatchlistItems() }
             .onChange(of: dispatcharrHeadersKey) { _, _ in refreshDispatcharrHeaders() }
+    }
+
+    private var movieLibrarySearch: some View {
+        movieLibraryUpdates
             .onAppear {
                 hiddenGroups = HiddenGroupsStore.load(forKey: hiddenGroupsKey)
                 disabledProviders = HiddenGroupsStore.load(forKey: disabledProvidersKey)
@@ -778,39 +823,6 @@ struct MoviesView: View {
                 tryHandleMovieDeepLink(id: pendingID)
             }
             #endif
-            .fullScreenCover(item: $resumePlayingURL) { wrapper in
-                PlayerView(
-                    urls: [wrapper.url],
-                    title: resumePlayingTitle,
-                    headers: resumePlayingHeaders,
-                    isLive: false,
-                    artworkURL: resumePosterURL.flatMap { URL(string: $0) },
-                    vodID: resumeVodID,
-                    vodPosterURL: resumePosterURL,
-                    vodServerID: resumeServerID,
-                    vodType: progressType,
-                    resumePositionMs: resumePositionMs,
-                    vodVersionOptions: resumeVersionOptions,
-                    vodSelectedVersionID: VODVersionSelectionStore
-                        .selection(forKey: resumeVersionSelectionKey),
-                    vodVersionSelectionKey: resumeVersionSelectionKey
-                )
-                .onDisappear { isPlaying = false }
-            }
-            // Leaving this tab, or entering the fullscreen player, cancels
-            // and closes search (Logan 2026-09-16).
-            .onDismissSearch {
-                #if os(iOS)
-                iosSearchFocused = false
-                #endif
-                guard showSearchField || !searchText.isEmpty else { return }
-                showSearchField = false
-                searchText = ""
-                selectedProviderID = nil
-                personMatchName = nil
-                personMatches = []
-            }
-        }
     }
 
     #if os(tvOS)

@@ -4,7 +4,7 @@ final class InstallTests: XCTestCase {
         continueAfterFailure = false
 #if os(iOS)
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-        safari.activate()
+        safari.launch()
         for name in ["Continue", "Not Now", "Start Browsing"] {
             let item = safari.buttons[name].firstMatch
             if item.exists && item.isHittable { item.tap() }
@@ -14,6 +14,15 @@ final class InstallTests: XCTestCase {
                 NSPredicate(format: "label ==[c] %@", name)
             ).firstMatch
         }
+        let address = safari.descendants(matching: .any).matching(
+            NSPredicate(format: "label ==[c] 'Address' OR label ==[c] 'Address and Search' OR placeholderValue CONTAINS[c] 'website'")
+        ).firstMatch
+        XCTAssertTrue(address.waitForExistence(timeout: 15), safari.debugDescription)
+        address.tap()
+        let field = safari.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 8), safari.debugDescription)
+        field.typeText("http://127.0.0.1:18734/\n")
+        XCTAssertTrue(safari.buttons["Playlist"].waitForExistence(timeout: 20), safari.debugDescription)
         let share = action("Share")
         if !share.waitForExistence(timeout: 4) {
             let more = safari.buttons["More"].firstMatch
