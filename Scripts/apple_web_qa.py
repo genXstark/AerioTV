@@ -172,15 +172,8 @@ if platform=='mac':
     subprocess.run(['open','-a','Safari',url],check=True)
 else:
     sim=['xcrun','simctl']
-    devices=json.loads(subprocess.check_output(sim+['list','devices','available','-j'],timeout=45))['devices']
-    device=next(d for runtime,group in reversed(list(devices.items())) if 'iOS' in runtime for d in group if 'iPhone' in d['name'])
-    udid=device['udid']
-    print('Starting the selected iPhone Simulator',flush=True)
-    developer=subprocess.check_output(['xcode-select','-p'],text=True,timeout=15).strip()
-    subprocess.run(sim+['boot',udid],capture_output=True,timeout=35)
-    subprocess.run(['open','-a',str(Path(developer)/'Applications/Simulator.app'),'--args','-CurrentDeviceUDID',udid],
-                   check=True,timeout=25)
-    subprocess.run(sim+['bootstatus',udid,'-b'],check=True,timeout=600,stdout=subprocess.DEVNULL)
+    from boot_web_simulator import boot_simulator
+    udid=os.environ.get('QA_SIMULATOR_UDID') or boot_simulator()
     print('Simulator booted; opening the page in Safari',flush=True)
     # openurl brings Safari to the foreground itself. A separate synchronous
     # launch can hang on cold simulators before openurl has a chance to run.

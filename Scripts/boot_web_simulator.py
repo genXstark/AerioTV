@@ -1,0 +1,30 @@
+"""Boot the selected iPhone before starting any per-page media clocks."""
+import json
+import os
+from pathlib import Path
+import subprocess
+
+
+def boot_simulator():
+    sim = ["xcrun", "simctl"]
+    inventory = subprocess.check_output(sim + ["list", "devices", "available", "-j"], timeout=210)
+    devices = json.loads(inventory)["devices"]
+    for runtime, group in reversed(list(devices.items())):
+        if "iOS" in runtime:
+            device = next((item for item in group if "iPhone" in item["name"]), None)
+            if device is not None:
+                break
+    else:
+        raise RuntimeError("No installed iPhone simulator")
+    udid = device["udid"]
+    developer = os.environ.get("DEVELOPER_DIR") or subprocess.check_output(["xcode-select", "-p"], text=True).strip()
+    subprocess.run(["open", "-a", str(Path(developer) / "Applications/Simulator.app"),
+                    "--args", "-CurrentDeviceUDID", udid], check=True, timeout=60)
+    subprocess.run(sim + ["bootstatus", udid, "-b"], check=True, timeout=600, stdout=subprocess.DEVNULL)
+    print(f"{device['name']} booted on {runtime}", flush=True)
+    return udid
+
+
+if __name__ == "__main__":
+    with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
+        output.write(f"QA_SIMULATOR_UDID={boot_simulator()}\n")
