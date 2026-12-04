@@ -26,6 +26,16 @@
     $('#load').click();
     await wait(()=>$('#rows')?.textContent.includes('Now · Test programme'));
     report.steps.push(stage);
+    stage='time grid';
+    $('#open-grid').click();
+    await wait(()=>$('#time-guide').open && document.querySelectorAll('.grid-programme.on-air').length===2);
+    const station=$('.grid-channel');station.focus();
+    station.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+    if(!document.activeElement.classList.contains('grid-programme'))throw Error('horizontal guide focus');
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+    if(document.activeElement.closest('.grid-stations')?.getAttribute('aria-label')!=='South test signal')throw Error('vertical guide focus');
+    $('#grid-close').click();await wait(()=>!$('#time-guide').open && document.activeElement===$('#open-grid'));
+    report.steps.push(stage);
     const video=$('video');video.muted=true;video.playsInline=true;
     for(const kind of ['live','next','movie','episode']){
       stage=kind;

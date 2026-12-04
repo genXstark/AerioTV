@@ -36,7 +36,7 @@ jobs:
           set -eu
           export QA_SITE_KEY="$(python3 -c 'import json,os; print(json.loads(os.environ["QA_CASES"])[0]["site_key"])')"
           "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/web-qa.enc -out "$RUNNER_TEMP/qa-site.zip" -pass env:QA_SITE_KEY
-          echo "822e043c820a9ceeacbece5f5b44a765997f947534a75d04b2d504a40479d1ec  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
+          echo "ed4108f5daefdf516e6811077baf5e660136a7efd29270aef972cffcb0824b95  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
           python3 - <<'PY'
           import os, zipfile
           from pathlib import Path
@@ -56,16 +56,6 @@ jobs:
       - name: Measure macOS source-to-screen delay and recovery
         if: ${{ !cancelled() && !inputs.providers && inputs.clock }}
         run: python3 Scripts/apple_web_qa.py mac --clock
-      - name: Start the iPhone simulator
-        id: simulator
-        if: ${{ !cancelled() }}
-        run: python3 Scripts/boot_web_simulator.py
-      - name: iPhone Safari
-        if: ${{ !cancelled() && steps.simulator.outcome == 'success' && !inputs.providers }}
-        run: python3 Scripts/apple_web_qa.py iphone
-      - name: Measure iPhone source-to-screen delay and recovery
-        if: ${{ !cancelled() && steps.simulator.outcome == 'success' && !inputs.providers && inputs.clock }}
-        run: python3 Scripts/apple_web_qa.py iphone --clock
       - name: Check provider one in Safari
         if: ${{ !cancelled() && inputs.providers }}
         env:
@@ -78,6 +68,16 @@ jobs:
           QA_CASES: ${{ secrets.QA_CASES }}
           QA_PROVIDER: '2'
         run: python3 Scripts/apple_web_qa.py mac
+      - name: Start the iPhone simulator
+        id: simulator
+        if: ${{ !cancelled() }}
+        run: python3 Scripts/boot_web_simulator.py
+      - name: iPhone Safari
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' && !inputs.providers }}
+        run: python3 Scripts/apple_web_qa.py iphone
+      - name: Measure iPhone source-to-screen delay and recovery
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' && !inputs.providers && inputs.clock }}
+        run: python3 Scripts/apple_web_qa.py iphone --clock
       - name: Check provider one on iPhone
         if: ${{ !cancelled() && steps.simulator.outcome == 'success' && inputs.providers }}
         env:
