@@ -18,7 +18,7 @@ class ClockSignal:
             'ffmpeg','-y','-loglevel','error','-f','rawvideo','-pixel_format','rgb24',
             '-video_size','320x180','-framerate','15','-i','pipe:0',
             '-c:v','libx264','-preset','ultrafast','-tune','zerolatency','-pix_fmt','yuv420p',
-            '-g','15','-sc_threshold','0','-f','hls','-hls_time','1','-hls_list_size','12',
+            '-threads','1','-g','15','-sc_threshold','0','-f','hls','-hls_time','1','-hls_list_size','12',
             '-hls_flags','delete_segments+temp_file','-hls_segment_filename',str(self.folder/'part%d.ts'),
             str(self.folder/'clock.m3u8')],stdin=subprocess.PIPE)
         self.thread=threading.Thread(target=self.produce,daemon=True)

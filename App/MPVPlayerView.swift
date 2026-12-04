@@ -1,5 +1,8 @@
 #if canImport(Libmpv)
 import SwiftUI
+#if os(iOS) && targetEnvironment(simulator)
+import Accelerate
+#endif
 // Xcode 26.5 / SDK 26.5 newly annotates AVSampleBufferDisplayLayer (a CALayer
 // subclass) as @MainActor, which would otherwise reject the long-standing
 // render-thread accesses to `.sampleBufferRenderer`. @preconcurrency restores
@@ -1904,6 +1907,10 @@ struct MPVPlayerViewRepresentable: UIViewControllerRepresentable {
                 EAGLContext.setCurrent(nil)
             }
 
+            #if os(iOS) && targetEnvironment(simulator)
+            fboSlots.removeAll()
+            renderBufferIndex = 0
+            #endif
             textureCache = nil
             eaglContext = nil
 
@@ -2035,7 +2042,7 @@ struct MPVPlayerViewRepresentable: UIViewControllerRepresentable {
         // wide), so per-tile cost is ~5-10MB total.
         private struct FBOSlot {
             var pixelBuffer: CVPixelBuffer
-            var texture: CVOpenGLESTexture
+            var texture: CVOpenGLESTexture?
             var fbo: GLuint
         }
         private static let fboPoolSize = 3
@@ -3898,6 +3905,24 @@ struct MPVPlayerViewRepresentable: UIViewControllerRepresentable {
             // stay nil, so the next guard already covers it) - explicit guard
             // so the invariant is stated, not incidental.
             guard !metalHDRMode else { return }
+            #if os(iOS) && targetEnvironment(simulator)
+            // Core Video cannot bind an IOSurface as an OpenGL ES texture on the
+            // hosted iPhone simulator. Give libmpv CPU-writable presentation buffers.
+            let attrs: [CFString: Any] = [kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any],
+                                         kCVPixelBufferBytesPerRowAlignmentKey: 64]
+            var slots: [FBOSlot] = []
+            for _ in 0..<Self.fboPoolSize {
+                var buffer: CVPixelBuffer?
+                let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
+                                                 attrs as CFDictionary, &buffer)
+                guard status == kCVReturnSuccess, let buffer else { return }
+                slots.append(FBOSlot(pixelBuffer: buffer, texture: nil, fbo: 0))
+            }
+            fboSlots = slots
+            fboWidth = width
+            fboHeight = height
+            renderBufferIndex = 0
+            #else
             guard let eaglContext, let textureCache else { return }
             EAGLContext.setCurrent(eaglContext)
 
@@ -4002,10 +4027,11 @@ struct MPVPlayerViewRepresentable: UIViewControllerRepresentable {
                 rebuildSuffix = " (initial)"
             }
             let fboIDs = fboSlots.map { String($0.fbo) }.joined(separator: ",")
-            let texNames = fboSlots.map { String(CVOpenGLESTextureGetName($0.texture)) }.joined(separator: ",")
+            let texNames = fboSlots.map { slot in String(slot.texture.map { CVOpenGLESTextureGetName($0) } ?? 0) }.joined(separator: ",")
             debugLog("[MPV-FBO] \(streamTag) created \(fboSlots.count)-deep pool \(width)x\(height) fbos=[\(fboIDs)] tex=[\(texNames)]\(rebuildSuffix)")
             #endif
 
+            #endif
             // Codex VO-handshake fix: a freshly (re)built FBO needs ONE
             // config-commit render so mpv's libmpv VO reconfigures to this
             // target (vo-configured=1). Without an explicit kick, a
@@ -4112,7 +4138,11 @@ struct MPVPlayerViewRepresentable: UIViewControllerRepresentable {
 
                 // Dim cap: solo gets native (3840), multi-tile gets
                 // 1920 on both platforms.
+                #if os(iOS) && targetEnvironment(simulator)
+                let maxDim = 1280
+                #else
                 let maxDim: Int = isSolo ? 3840 : 1920
+                #endif
                 if targetW > maxDim || targetH > maxDim {
                     let ratio = min(Double(maxDim) / Double(targetW),
                                     Double(maxDim) / Double(targetH))
@@ -4553,13 +4583,47 @@ struct MPVPlayerViewRepresentable: UIViewControllerRepresentable {
 
         /// Runs on renderQueue, GPU renders mpv frame to CVPixelBuffer via OpenGL FBO,
         /// then enqueues to AVSampleBufferDisplayLayer. Zero CPU pixel copies.
+        #if os(iOS) && targetEnvironment(simulator)
+        private func renderSimulatorFrame(_ context: OpaquePointer, into buffer: CVPixelBuffer) -> Bool {
+            guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { return false }
+            defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+            guard let pixels = CVPixelBufferGetBaseAddress(buffer) else { return false }
+            let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+            var dimensions = [CInt(width), CInt(height)]
+            var rowBytes = CVPixelBufferGetBytesPerRow(buffer)
+            let status = "bgr0".withCString { format in
+                dimensions.withUnsafeMutableBufferPointer { size in
+                    withUnsafeMutablePointer(to: &rowBytes) { stride in
+                        var parameters = [
+                            mpv_render_param(type: MPV_RENDER_PARAM_SW_SIZE, data: UnsafeMutableRawPointer(size.baseAddress!)),
+                            mpv_render_param(type: MPV_RENDER_PARAM_SW_FORMAT, data: UnsafeMutableRawPointer(mutating: format)),
+                            mpv_render_param(type: MPV_RENDER_PARAM_SW_STRIDE, data: UnsafeMutableRawPointer(stride)),
+                            mpv_render_param(type: MPV_RENDER_PARAM_SW_POINTER, data: pixels),
+                            mpv_render_param()
+                        ]
+                        return mpv_render_context_render(context, &parameters)
+                    }
+                }
+            }
+            guard status >= 0 else { return false }
+            // libmpv leaves byte 3 unspecified in BGR0; Core Video needs opaque BGRA.
+            var src = vImage_Buffer(data: pixels, height: vImagePixelCount(height),
+                                    width: vImagePixelCount(width), rowBytes: rowBytes)
+            var dst = src
+            return vImageOverwriteChannelsWithScalar_ARGB8888(255, &src, &dst, 0x1,
+                                                             vImage_Flags(kvImageNoFlags)) == kvImageNoError
+        }
+        #endif
+
         private func renderAndPresent() {
             os_unfair_lock_lock(&renderLock)
             renderPending = false
             os_unfair_lock_unlock(&renderLock)
 
-            guard let mpvGL, let eaglContext else { return }
-            guard !fboSlots.isEmpty else { return }
+            guard let mpvGL, !fboSlots.isEmpty else { return }
+            #if !(os(iOS) && targetEnvironment(simulator))
+            guard let eaglContext else { return }
+            #endif
 
             // v1.7.x Step 6, apply backpressure on
             // AVSampleBufferDisplayLayer's renderer. When the
@@ -4642,12 +4706,15 @@ struct MPVPlayerViewRepresentable: UIViewControllerRepresentable {
             // producer/consumer race on the IOSurface.
             renderBufferIndex = (renderBufferIndex + 1) % fboSlots.count
             let renderPixelBuffer = fboSlots[renderBufferIndex].pixelBuffer
-            let fbo = fboSlots[renderBufferIndex].fbo
 
             let renderStart = CACurrentMediaTime()
             let presentationTime = CMClockGetTime(CMClockGetHostTimeClock())
             let fps = detectedFps
 
+            #if os(iOS) && targetEnvironment(simulator)
+            guard renderSimulatorFrame(mpvGL, into: renderPixelBuffer) else { return }
+            #else
+            let fbo = fboSlots[renderBufferIndex].fbo
             // Make our GL context current on the render thread
             EAGLContext.setCurrent(eaglContext)
 
@@ -4672,6 +4739,7 @@ struct MPVPlayerViewRepresentable: UIViewControllerRepresentable {
 
             // Flush GPU work (non-blocking, just ensures commands are submitted)
             glFlush()
+            #endif
 
             // Codex VO-handshake fix: this mpv_render_context_render call has
             // now configured the libmpv VO against a valid FBO. Mark it so we
@@ -6058,6 +6126,13 @@ struct MPVPlayerViewRepresentable: UIViewControllerRepresentable {
             // teardown path no-ops on its existing guards).
 
             if !metalHDRMode {
+            #if os(iOS) && targetEnvironment(simulator)
+            let renderCreateResult = "sw".withCString { api in
+                var parameters = [mpv_render_param(type: MPV_RENDER_PARAM_API_TYPE,
+                                                   data: UnsafeMutableRawPointer(mutating: api)), mpv_render_param()]
+                return mpv_render_context_create(&mpvGL, mpv, &parameters)
+            }
+            #else
             // EAGLContext for GPU-accelerated mpv rendering
             eaglContext = EAGLContext(api: .openGLES3) ?? EAGLContext(api: .openGLES2)
             #if DEBUG
@@ -6101,6 +6176,7 @@ struct MPVPlayerViewRepresentable: UIViewControllerRepresentable {
                 ]
                 return mpv_render_context_create(&mpvGL, mpv, &renderParams)
             }
+            #endif
             #if DEBUG
             markPhase("mpv_render_context_create")
             #endif

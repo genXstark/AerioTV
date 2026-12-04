@@ -93,7 +93,7 @@ def playback(index, case, folder):
     launch(STREAM=case["url"], LIVE=str(int(case["live"])))
     first = last = previous = None
     advanced = longest = 0.0
-    stats={"samples":0,"changes":0}
+    stats={"samples":0,"changes":0,"first_changed_ms":None}
     stop=Event()
     def observe_picture():
         picture=None
@@ -107,6 +107,8 @@ def playback(index, case, folder):
                 continue
             if picture is not None and sum(abs(a-b)>=8 for a,b in zip(picture,current))>=20:
                 stats["changes"]+=1
+                if stats["first_changed_ms"] is None:
+                    stats["first_changed_ms"]=round(1000*(time.monotonic()-start))
             if index==0 and stats["samples"]==2:
                 (Path(os.environ["RUNNER_TEMP"])/"native-demo/synthetic-playback.png").write_bytes(screen.read_bytes())
             picture=current
@@ -137,6 +139,7 @@ def playback(index, case, folder):
     samples,changes=stats["samples"],stats["changes"]
     print(json.dumps(dict(case=index, launch_to_advancing_clock_ms=round(1000*(first-start)) if first else None,
                           media_seconds=round(advanced,2), max_observed_clock_gap_s=round(longest,2),
+                          first_confirmed_picture_change_ms=stats["first_changed_ms"],
                           picture_samples=samples, changed_pictures=changes)), flush=True)
     return advanced >= 30 and changes >= 2 and longest < 3
 
@@ -166,7 +169,22 @@ with TemporaryDirectory() as folder:
     server = ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory="Scripts/Fixtures"))
     Thread(target=server.serve_forever,daemon=True).start()
     try:
-        failed |= not playback(0, dict(url=f"http://127.0.0.1:{server.server_port}/motion.mp4",live=False), folder)
+        generated_url = f"http://127.0.0.1:{server.server_port}/motion.mp4"
+        generated_ok = playback(0, dict(url=generated_url, live=False), folder)
+        failed |= not generated_ok
+        if generated_ok:
+            launch(STREAM=generated_url, LIVE="0")
+            movie = demo / "native-motion.mp4"
+            recorder = subprocess.Popen(["xcrun", "simctl", "io", udid, "recordVideo", "--codec=h264", str(movie)],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                time.sleep(18)
+            finally:
+                if recorder.poll() is None: recorder.send_signal(signal.SIGINT)
+                recorder.wait(timeout=25)
+                sim("terminate", udid, bundle, quiet=True)
+            if not movie.is_file() or movie.stat().st_size < 24000:
+                raise RuntimeError("The generated native demonstration was not recorded")
     finally:
         server.shutdown()
         server.server_close()
