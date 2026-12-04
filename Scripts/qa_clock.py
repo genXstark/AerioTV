@@ -8,18 +8,21 @@ import time
 
 
 class ClockSignal:
-    def __init__(self, folder):
+    def __init__(self, folder, with_audio=False):
         self.folder = Path(folder)
         self.folder.mkdir(exist_ok=True)
         self.resume = 0
         self.held = 0
         self.stop = threading.Event()
+        audio = ['-f','lavfi','-i','anullsrc=r=48000:cl=stereo',
+                 '-map','0:v:0','-map','1:a:0','-c:a','aac','-b:a','64k','-shortest'] if with_audio else []
         self.proc = subprocess.Popen([
             'ffmpeg','-y','-loglevel','error','-f','rawvideo','-pixel_format','rgb24',
-            '-video_size','320x180','-framerate','15','-i','pipe:0',
+            '-video_size','320x180','-framerate','15','-i','pipe:0',*audio,
             '-c:v','libx264','-preset','ultrafast','-tune','zerolatency','-pix_fmt','yuv420p',
-            '-threads','1','-g','15','-sc_threshold','0','-f','hls','-hls_time','1','-hls_list_size','12',
-            '-hls_flags','delete_segments+temp_file','-hls_segment_filename',str(self.folder/'part%d.ts'),
+            '-threads','1','-g','15','-sc_threshold','0','-f','hls','-hls_time','1','-hls_list_size','30',
+            '-hls_flags','delete_segments+temp_file+program_date_time+independent_segments',
+            '-hls_segment_filename',str(self.folder/'part%d.ts'),
             str(self.folder/'clock.m3u8')],stdin=subprocess.PIPE)
         self.thread=threading.Thread(target=self.produce,daemon=True)
         self.thread.start()

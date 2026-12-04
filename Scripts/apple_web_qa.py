@@ -31,7 +31,8 @@ loaded = threading.Event()
 recorder_ready = threading.Event()
 client = 'Safari'
 started = time.monotonic()
-clock = ClockSignal(Path(os.environ['RUNNER_TEMP'])/('clock-media-'+sys.argv[1])) if '--clock' in sys.argv else None
+clock = ClockSignal(Path(os.environ['RUNNER_TEMP'])/('clock-media-'+sys.argv[1]), with_audio=True) if '--clock' in sys.argv else None
+clock_delivery = dict(manifests=0, segments=0, range_requests=0, missing=0)
 provider=int(os.environ.get('QA_PROVIDER','0'))
 access=None
 token=secrets.token_urlsafe(32)
@@ -56,13 +57,7 @@ class Handler(PlayerHandler):
         pass
 
     def send(self,data,kind):
-        self.send_response(200)
-        self.send_header('Content-Type',kind)
-        self.send_header('Content-Length',str(len(data)))
-        self.send_header('Cache-Control','no-store')
-        self.end_headers()
-        try: self.wfile.write(data)
-        except (BrokenPipeError,ConnectionResetError): pass
+        self.reply(200,data,kind)
 
     def do_GET(self):
         if self.path.startswith('/_local/'):
@@ -81,8 +76,18 @@ class Handler(PlayerHandler):
             if media.suffix=='.ts' and clock.resume>time.monotonic():
                 clock.held+=1
                 time.sleep(max(0,clock.resume-time.monotonic()))
-            if media.is_file(): self.send(media.read_bytes(),'video/mp2t' if media.suffix=='.ts' else 'application/vnd.apple.mpegurl')
-            else: self.send_error(404)
+            try: data=media.read_bytes()
+            except FileNotFoundError:
+                clock_delivery['missing']+=1
+                self.reply(404)
+                return
+            if media.suffix=='.ts':
+                if self.command=='GET': clock_delivery['segments']+=1
+                if self.headers.get('Range'): clock_delivery['range_requests']+=1
+                self.reply_media(data,'video/mp2t')
+            else:
+                clock_delivery['manifests']+=1
+                self.send(data,'application/vnd.apple.mpegurl')
         elif path=='player_api.php':
             action=parse_qs(url.query).get('action',[''])[0]
             now=int(time.time())
@@ -156,8 +161,8 @@ server.media=StreamManager(fixtures/'motion.mp4')
 threading.Thread(target=server.serve_forever,daemon=True).start()
 platform=sys.argv[1]
 if clock:
-    deadline=time.monotonic()+18
-    while (len(list(clock.folder.glob('part*.ts')))<5 or not (clock.folder/'clock.m3u8').exists()) and time.monotonic()<deadline:
+    deadline=time.monotonic()+45
+    while (len(list(clock.folder.glob('part*.ts')))<7 or not (clock.folder/'clock.m3u8').exists()) and time.monotonic()<deadline:
         if clock.proc.poll() is not None: raise RuntimeError('Timestamp encoder failed')
         time.sleep(.2)
     if not (clock.folder/'clock.m3u8').exists():raise RuntimeError('Timestamp playlist did not start')
@@ -236,6 +241,7 @@ while platform not in results and time.monotonic()<limit:
     time.sleep(.25)
 result=results.get(platform,dict(platform=platform,failed_stage='no result from Safari'))
 result['client']=client
+if clock: result['clock_transport']=clock_delivery
 if provider: result['provider']=provider
 print(json.dumps(result),flush=True)
 (out/(platform+(f'-provider-{provider}' if provider else '-clock' if clock else '')+'.json')).write_text(json.dumps(result,indent=2))
