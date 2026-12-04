@@ -5,7 +5,8 @@ import plistlib
 import subprocess
 import time
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit, unquote
+from urllib.parse import urlsplit, urlunsplit, unquote, urlencode
+from urllib.request import Request, urlopen
 from tempfile import TemporaryDirectory
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -54,6 +55,27 @@ def library(url):
         return counts, movie
     finally:
         sim("terminate", udid, bundle, quiet=True)
+
+
+def wait_for_available_test_slot(media_url, seconds=240):
+    parts=urlsplit(media_url)
+    fields=parts.path.strip("/").split("/")
+    query=urlencode(dict(username=unquote(fields[1]),password=unquote(fields[2])))
+    request=Request(urlunsplit((parts.scheme,parts.netloc,"/player_api.php",query,"")),
+                    headers={"User-Agent":"WolvesTV/1"})
+    end=time.monotonic()+seconds
+    while time.monotonic()<end:
+        try:
+            with urlopen(request,timeout=7) as reply:
+                info=json.load(reply)["user_info"]
+            if int(info["auth"])!=1:
+                return False
+            if int(info["active_cons"])==0:
+                return True
+        except (OSError,ValueError,TypeError,KeyError):
+            return False
+        time.sleep(10)
+    return False
 
 
 def playback(index, case, folder):
@@ -140,6 +162,16 @@ with TemporaryDirectory() as folder:
     finally:
         server.shutdown()
         server.server_close()
+    occupied=set()
+    last_host=None
     for index, case in enumerate(cases, 1):
+        host=urlsplit(case["url"]).netloc
+        if host!=last_host and host not in occupied and not wait_for_available_test_slot(case["url"]):
+            occupied.add(host)
+        last_host=host
+        if host in occupied:
+            print(json.dumps(dict(case=index,failed_stage="account unavailable")),flush=True)
+            failed=True
+            continue
         failed |= not playback(index, case, folder)
 raise SystemExit(int(failed))

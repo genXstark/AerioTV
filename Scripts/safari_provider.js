@@ -9,23 +9,38 @@
   async function measure(kind,button){
     const metrics={kind},start=performance.now();
     result.samples.push(metrics);
+    let firstPicture=null;
     try{
       video.muted=true;video.playsInline=true;button.click();
+      firstPicture=video.requestVideoFrameCallback(now=>{metrics.first_frame_ms=Math.round(now-start)});
       await until(()=>video.readyState>=2&&!video.paused&&video.currentTime>0,25000);
       metrics.ready_ms=Math.round(performance.now()-start);
       metrics.compatible_hls=video.currentSrc.includes('/_local/media/');
       const pos=video.currentTime;
-      let frames=0,prev=performance.now(),gap=0,waits=0,id;
+      let frames=0,prev=performance.now(),gap=0,waits=0,id,waitAt=null,waitMs=0;
+      let oldPixels=null,changes=0,pixelReadable=false;
+      const canvas=document.createElement('canvas'); canvas.width=16;canvas.height=9;
+      const context=canvas.getContext('2d',{willReadFrequently:true});
+      const pixelTimer=setInterval(()=>{
+        try {
+          context.drawImage(video,0,0,16,9);
+          const pixels=context.getImageData(0,0,16,9).data;pixelReadable=true;
+          if(oldPixels){let different=0;for(let i=0;i<pixels.length;i+=4) if(Math.abs(oldPixels[i]-pixels[i])>8)different++;
+            if(different>=4)changes++;}
+          oldPixels=pixels;
+        } catch { clearInterval(pixelTimer) }
+      },150);
       const frame=now=>{frames++;gap=Math.max(gap,now-prev);prev=now;id=video.requestVideoFrameCallback(frame)};
-      const wait=()=>waits++;
-      video.addEventListener('waiting',wait);id=video.requestVideoFrameCallback(frame);
+      const wait=()=>{if(waitAt===null){waits++;waitAt=performance.now()}};
+      const resume=()=>{if(waitAt!==null){waitMs+=performance.now()-waitAt;waitAt=null}};
+      video.addEventListener('waiting',wait);video.addEventListener('playing',resume);id=video.requestVideoFrameCallback(frame);
       await sleep(kind==='live'?30000:12000);
-      video.removeEventListener('waiting',wait);video.cancelVideoFrameCallback(id);
+      clearInterval(pixelTimer);resume();video.removeEventListener('waiting',wait);video.removeEventListener('playing',resume);video.cancelVideoFrameCallback(id);
       gap=Math.max(gap,performance.now()-prev);
-      Object.assign(metrics,{frames,waits,max_observed_frame_gap_ms:Math.round(gap),media_seconds:+(video.currentTime-pos).toFixed(2)});
+      Object.assign(metrics,{frames,waits,wait_ms:Math.round(waitMs),changed_picture_samples:pixelReadable?changes:null,max_observed_frame_gap_ms:Math.round(gap),media_seconds:+(video.currentTime-pos).toFixed(2)});
       if(frames<10||metrics.media_seconds<(kind==='live'?27:10))metrics.failed=true;
     }catch{metrics.failed=true;metrics.media_error=video.error?.code||0}
-    finally{video.pause()}
+    finally{if(firstPicture!==null)video.cancelVideoFrameCallback(firstPicture);video.pause()}
   }
   let stage='login';
   try{

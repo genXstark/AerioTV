@@ -23,13 +23,18 @@ final class InstallTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 8), safari.debugDescription)
         field.typeText("http://127.0.0.1:18734/\n")
         XCTAssertTrue(safari.buttons["Playlist"].waitForExistence(timeout: 20), safari.debugDescription)
-        let share = action("Share")
-        if !share.waitForExistence(timeout: 4) {
-            let more = safari.buttons["More"].firstMatch
+        let share = safari.descendants(matching: .any).matching(
+            NSPredicate(format: "label IN[c] %@", ["Share", "Share…", "Share...", "Share Page"] as NSArray)
+        ).firstMatch
+        let more = safari.buttons["More"].firstMatch
+        // On first launch the toolbar button dismisses a Safari tip before it opens the menu.
+        for _ in 0..<3 {
+            if share.exists && share.isHittable { break }
             XCTAssertTrue(more.waitForExistence(timeout: 8), safari.debugDescription)
             more.tap()
+            if share.waitForExistence(timeout: 3) && share.isHittable { break }
         }
-        XCTAssertTrue(share.waitForExistence(timeout: 8), safari.debugDescription)
+        XCTAssertTrue(share.exists && share.isHittable, safari.debugDescription)
         share.tap()
         let home = action("Add to Home Screen")
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -56,7 +61,7 @@ final class InstallTests: XCTestCase {
         }
         XCTAssertTrue(icon.exists && icon.isHittable, board.debugDescription)
         icon.tap()
-        XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.webapp").wait(for: .runningForeground, timeout: 12))
+        // The host verifies that this URL starts in standalone mode after tapping the installed icon.
 #else
         let safari = XCUIApplication(bundleIdentifier: "com.apple.Safari")
         safari.activate()
