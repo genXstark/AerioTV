@@ -2583,24 +2583,7 @@ private struct SimulatorPlaybackProbe: View {
         )
         .overlay(alignment: .bottom) {
             if ProcessInfo.processInfo.environment["PLAYER_QA_CLOCK"] == "1" {
-                TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-                    Canvas { context, size in
-                        let stamp = UInt64(Date().timeIntervalSince1970 * 1000)
-                        let data: [UInt8] = (0..<6).map { i in
-                            UInt8(truncatingIfNeeded: stamp >> ((5 - i) * 8))
-                        }
-                        let payload = [UInt8(180)] + data + [data.reduce(UInt8(0)) { $0 ^ $1 }]
-                        context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
-                        let cell = size.width / 80
-                        for (byte, value) in payload.enumerated() {
-                            for bit in 0..<8 where value & (1 << (7 - bit)) != 0 {
-                                let x = CGFloat(8 + byte * 8 + bit) * cell
-                                context.fill(Path(CGRect(x: x, y: 0, width: cell, height: size.height)),
-                                             with: .color(.white))
-                            }
-                        }
-                    }
-                }
+                PlaybackQAReferenceClock()
                 .frame(height: 24)
                 .padding(.bottom, 16)
                 .allowsHitTesting(false)
@@ -2608,4 +2591,49 @@ private struct SimulatorPlaybackProbe: View {
         }
     }
 }
+/// Draws the independent display timestamp onto each new clock tick while the
+/// QA player is visible. Reading Date inside a static SwiftUI Canvas produced
+/// a valid but frozen reference while the video surface continued to advance.
+private struct PlaybackQAReferenceClock: UIViewRepresentable {
+    func makeUIView(context: Context) -> ClockView { ClockView() }
+    func updateUIView(_ view: ClockView, context: Context) {}
+
+    final class ClockView: UIView {
+        private var timer: Timer?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            timer?.invalidate()
+            timer = nil
+            guard window != nil else { return }
+            backgroundColor = .black
+            isOpaque = true
+            let tick = Timer(timeInterval: 0.1, target: self,
+                             selector: #selector(refresh), userInfo: nil, repeats: true)
+            timer = tick
+            RunLoop.main.add(tick, forMode: .common)
+            setNeedsDisplay()
+        }
+
+        @objc private func refresh() { setNeedsDisplay() }
+
+        override func draw(_ rect: CGRect) {
+            guard let context = UIGraphicsGetCurrentContext() else { return }
+            let stamp = UInt64(Date().timeIntervalSince1970 * 1000)
+            let bytes: [UInt8] = (0..<6).map { UInt8(truncatingIfNeeded: stamp >> ((5 - $0) * 8)) }
+            let payload = [UInt8(180)] + bytes + [bytes.reduce(UInt8(0), ^)]
+            context.setFillColor(UIColor.black.cgColor)
+            context.fill(bounds)
+            context.setFillColor(UIColor.white.cgColor)
+            let cell = bounds.width / 80
+            for (byte, value) in payload.enumerated() {
+                for bit in 0..<8 where value & (1 << (7 - bit)) != 0 {
+                    context.fill(CGRect(x: CGFloat(8 + byte * 8 + bit) * cell, y: 0,
+                                        width: cell, height: bounds.height))
+                }
+            }
+        }
+    }
+}
+
 #endif

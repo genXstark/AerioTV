@@ -76,6 +76,8 @@ def measure(sim, udid, launch, bundle):
     server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Media, directory=str(clock.folder)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     readings = []
+    capture_bounds = []
+    fresh_bounds = None
     fresh = None
     first = previous = None
     launched = False
@@ -109,29 +111,35 @@ def measure(sim, udid, launch, bundle):
                                               '-f','rawvideo','-pix_fmt','gray','pipe:1'],timeout=25)
             source = timestamp(pixels, 480, end, (.32,.68))
             display = timestamp(pixels, 480, end, (.73,.98))
-            # Permit one second of scheduling jitter in the independent display clock.
-            if source is None or display is None or source == previous or not begin-1000 <= display <= end+100:
+            if source is None or source == previous:
                 time.sleep(.15)
                 continue
-            if display < source:
-                continue
             previous = source
+            paired = display is not None and begin-1000 <= display <= end+100 and display >= source
             if first is None:
                 first = round(1000 * (time.monotonic() - started))
                 shutil.copyfile(frame, out / 'native-clock.jpg')
             if not hold_next.is_set():
-                readings.append(dict(source_ms=source, display_ms=display, source_to_display_ms=display-source,
-                                     capture_lower_ms=max(0,begin-source),capture_upper_ms=end-source))
-                if len(readings) == 12:
+                bounds = dict(source_ms=source, capture_lower_ms=max(0,begin-source), capture_upper_ms=end-source)
+                capture_bounds.append(bounds)
+                if paired:
+                    readings.append(dict(**bounds, display_ms=display, source_to_display_ms=display-source))
+                if len(readings) >= 12 or len(capture_bounds) >= 20:
                     hold_next.set()
             elif released is not None and source >= released:
-                fresh = display - released
-                break
+                if fresh_bounds is None:
+                    fresh_bounds = [max(0,begin-released),end-released]
+                if paired:
+                    fresh = display - released
+                    break
+                if not readings:
+                    break
             time.sleep(.15)
         result = dict(client='Aerio native MPV on iPhone Simulator', baseline_samples=len(readings),
                       first_decoded_screenshot_ms=first, held_requests=clock.held, outage_seconds=8,
                       first_post_outage_source_picture_ms=fresh, reference_refresh_ms=100,
-                      paired_picture_readings=readings)
+                      paired_picture_readings=readings, source_picture_bounds=capture_bounds,
+                      first_post_outage_capture_bounds_ms=fresh_bounds)
         if readings:
             result.update(median_source_to_display_ms=statistics.median(r['source_to_display_ms'] for r in readings),
                           median_lower_ms=statistics.median(r['capture_lower_ms'] for r in readings),
