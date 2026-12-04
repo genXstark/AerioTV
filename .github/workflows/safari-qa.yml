@@ -1,0 +1,42 @@
+name: Apple Safari demo
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  safari:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare local review build
+        env:
+          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
+        run: |
+          set -eu
+          "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/web-qa.enc -out "$RUNNER_TEMP/qa-site.zip" -pass env:QA_SITE_KEY
+          echo "4256138796d8d60aaf00cc6628ac269f486323a43c59a15627b04ae939ef40b9  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
+          python3 - <<'PY'
+          import os, zipfile
+          from pathlib import Path
+          tmp=Path(os.environ['RUNNER_TEMP'])
+          with zipfile.ZipFile(tmp/'qa-site.zip') as zip:
+              for info in zip.infolist():
+                  if not info.is_dir():
+                      target=tmp/'qa-site'/info.filename.replace(chr(92),'/')
+                      target.parent.mkdir(parents=True,exist_ok=True)
+                      target.write_bytes(zip.read(info))
+          PY
+      - name: macOS Safari
+        run: python3 Scripts/apple_web_qa.py mac
+      - name: iPhone Safari
+        if: success() || failure()
+        run: python3 Scripts/apple_web_qa.py iphone
+      - name: Save synthetic playback results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safari-demo
+          path: ${{ runner.temp }}/safari-results/
+          retention-days: 2
