@@ -1356,11 +1356,7 @@ final class TVLANProbe: ObservableObject {
     }
 }
 
-// MARK: - App Entry View (Splash → Root)
-// splashFinished is @State (in-memory only), so it resets to false on every
-// cold launch (force-close + reopen or first install). When the user simply
-// backgrounds and foregrounds the app the process stays alive, @State keeps
-// its true value, and the splash is not replayed. No persistence needed.
+// MARK: - App Entry View
 struct AppEntryView: View {
     #if DEBUG
     /// `-AerioFadeProbeURL <url>`: see the body comment.
@@ -1371,7 +1367,6 @@ struct AppEntryView: View {
         return URL(string: args[i + 1])
     }
     #endif
-    @State private var splashFinished = false
     @Environment(\.modelContext) private var modelContext
     // Observes appearance mode so `.preferredColorScheme` re-resolves live
     // when the user flips Dark / Light / System (or an iCloud sync applies it).
@@ -1401,48 +1396,25 @@ struct AppEntryView: View {
                     userAgent: nil,
                     overrideURL: probeURL
                 )
-            } else if splashFinished {
-                RootView()
-                    .transition(.opacity)
             } else {
-                SplashView(isFinished: $splashFinished)
-                    .transition(.opacity)
+                RootView()
             }
             #else
-            if splashFinished {
-                RootView()
-                    .transition(.opacity)
-            } else {
-                SplashView(isFinished: $splashFinished)
-                    .transition(.opacity)
-            }
+            RootView()
             #endif
         }
-        .animation(.easeIn(duration: 0.3), value: splashFinished)
         // Resolved appearance mode: .dark / .light, or nil for System (follow OS).
         // Player chrome and video scrims stay dark independently via their own
         // `.environment(\.colorScheme, .dark)` overrides.
         .preferredColorScheme(theme.resolvedColorScheme)
         .onAppear {
-            kickoffSplashTimePreload()
+            preloadGuideAndChannels()
         }
     }
 
-    /// v1.6.13.x: Pre-warm the channel + EPG cache load DURING the
-    /// splash animation, instead of waiting until MainTabView's
-    /// `.task(channelServerKey)` fires (which doesn't run until the
-    /// 2.8s splash dismisses + RootView mounts + MainTabView lays
-    /// out). With "Skip Loading Screen" enabled, the user sees an
-    /// empty Live TV tab for that whole window unless we overlap
-    /// the network fetch with the splash.
-    ///
-    /// `ChannelStore.refresh` is now idempotent (see HomeView.swift
-    /// the guard short-circuits when a load is already in flight
-    /// for the same server), so MainTabView's later call is a no-op
-    /// and the channel fetch we kicked off here gets to keep running
-    /// without being cancelled + re-issued.
-    @MainActor
-    private func kickoffSplashTimePreload() {
+    /// Start the saved playlist and programme cache as soon as the app opens.
+    /// The stores share in-flight work with the Live TV tab.
+    private func preloadGuideAndChannels() {
         let descriptor = FetchDescriptor<ServerConnection>()
         guard let servers = try? modelContext.fetch(descriptor),
               !servers.isEmpty else { return }

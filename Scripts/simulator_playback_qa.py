@@ -43,7 +43,8 @@ if "--clock-only" in sys.argv:
     measure(sim, udid, launch, bundle)
     raise SystemExit(0)
 
-cases = json.loads(os.environ.pop("QA_CASES"))
+preview = "--preview" in sys.argv
+cases = [] if preview else json.loads(os.environ.pop("QA_CASES"))
 
 
 def library(url):
@@ -148,9 +149,33 @@ failed = False
 demo = Path(os.environ["RUNNER_TEMP"]) / "native-demo"
 demo.mkdir(exist_ok=True)
 # No provider has been configured or sent to the simulator at this point.
-launch()
-time.sleep(5)
-sim("io",udid,"screenshot",str(demo/"first-launch.png"),quiet=True)
+if preview:
+    info = plistlib.loads((app / "Info.plist").read_bytes())
+    assert info['CFBundleDisplayName'] == 'Wolves TV' and bundle == 'com.wolvestv.review.aerio'
+    with TemporaryDirectory() as temporary:
+        recognizer = Path(temporary) / 'welcome'
+        subprocess.run(['xcrun','swiftc','Scripts/qa_welcome.swift','-o',str(recognizer)],check=True)
+        start = time.monotonic()
+        launch()
+        until = start + 100
+        frame = demo / 'first-launch.png'
+        while time.monotonic() < until:
+            capture = time.monotonic()
+            sim('io',udid,'screenshot',str(frame),quiet=True)
+            after = time.monotonic()
+            if subprocess.run([str(recognizer),str(frame)]).returncode == 0:
+                (demo/'first-launch.json').write_text(json.dumps({
+                    'display_name': info['CFBundleDisplayName'], 'bundle': bundle,
+                    'branded_setup_visible': True, 'capture_started_s': round(capture-start,3),
+                    'capture_finished_s': round(after-start,3)},indent=2))
+                break
+            time.sleep(0.4)
+        else:
+            raise RuntimeError('The initial setup screen and Wolves TV name were not visible together')
+else:
+    launch()
+    time.sleep(5)
+    sim("io",udid,"screenshot",str(demo/"first-launch.png"),quiet=True)
 sim("terminate",udid,bundle,quiet=True)
 checked = set()
 for case in list(cases):

@@ -363,7 +363,7 @@ struct WelcomeView: View {
                         .resizable()
                         .scaledToFit()
                         .frame(height: isTV ? 64 : (isRegularWidth ? 96 : 44))
-                    Text("AerioTV")
+                    Text(verbatim: Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "AerioTV")
                         .scaledFont(.system(size: isTV ? 44 : (isRegularWidth ? 56 : 28), weight: .bold))
                         .foregroundColor(.textPrimary)
                 }
