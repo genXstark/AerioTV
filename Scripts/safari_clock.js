@@ -14,7 +14,7 @@
     $('#setup').click();$('#playlist').value=location.origin+'/clock.m3u';$('#load').click();
     const deadline=Date.now()+10000;
     while(!$('#rows .row')&&Date.now()<deadline)await sleep(80);
-    $('#rows .row').click();
+    $('#rows .row').click();video.scrollIntoView({block:'center'});
     let resumed=null,duringGap=0,last=null,prevStamp=-1,total=0;
     const delays=[],until=Date.now()+65000;
     while(Date.now()<until){
@@ -41,7 +41,9 @@
     }
     delays.sort((a,b)=>a-b);
     const med=delays[Math.floor(delays.length/2)];
-    Object.assign(result,{advancing_samples:total,baseline_samples:delays.length,clock_sync_rtt_ms:rtt,
+    Object.assign(result,{advancing_samples:total,baseline_samples:delays.length,clock_sync_rtt_ms:rtt,visible:!document.hidden,
+      video_width:video.videoWidth,media_seconds:video.currentTime,media_error:video.error?.code||0,
+      paused:video.paused,player_status:$('#status').textContent,
       median_source_to_sample_ms:Math.round(med),max_observed_advance_gap_after_interruption_ms:duringGap,
       held_segment_requests:Number(await (await fetch('/qa/held')).text())});
     if(delays.length<20||!result.held_segment_requests||result.first_post_outage_source_frame_ms===undefined)result.failed_stage='insufficient clock or recovery evidence';

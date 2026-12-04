@@ -31,7 +31,7 @@ loaded = threading.Event()
 recorder_ready = threading.Event()
 client = 'Safari'
 started = time.monotonic()
-clock = ClockSignal(Path(os.environ['RUNNER_TEMP'])/'clock-media') if '--clock' in sys.argv else None
+clock = ClockSignal(Path(os.environ['RUNNER_TEMP'])/('clock-media-'+sys.argv[1])) if '--clock' in sys.argv else None
 provider=int(os.environ.get('QA_PROVIDER','0'))
 access=None
 token=secrets.token_urlsafe(32)
@@ -156,7 +156,11 @@ server.media=StreamManager(fixtures/'motion.mp4')
 threading.Thread(target=server.serve_forever,daemon=True).start()
 platform=sys.argv[1]
 if clock:
-    time.sleep(7)
+    deadline=time.monotonic()+18
+    while (len(list(clock.folder.glob('part*.ts')))<5 or not (clock.folder/'clock.m3u8').exists()) and time.monotonic()<deadline:
+        if clock.proc.poll() is not None: raise RuntimeError('Timestamp encoder failed')
+        time.sleep(.2)
+    if not (clock.folder/'clock.m3u8').exists():raise RuntimeError('Timestamp playlist did not start')
 url=f'http://127.0.0.1:{server.server_port}/?check={platform}'
 if provider: url+='#'+token
 if platform=='mac':
@@ -204,13 +208,13 @@ def capture():
             pass
         capture_stop.wait(1)
 capture_thread=None
-if platform=='iphone' and not clock and not provider:
+if platform=='iphone' and '--capture' in sys.argv:
     capture_thread=threading.Thread(target=capture,daemon=True)
     capture_thread.start()
 recorder_ready.set()
 limit=time.monotonic()+(210 if provider else 130)
 while platform not in results and time.monotonic()<limit:
-    if platform in pictures and not provider:
+    if platform in pictures and '--capture' in sys.argv:
         pictures.remove(platform)
         if platform=='iphone':
             subprocess.run(sim+['io',udid,'screenshot',str(out/'iphone.png')],check=True)

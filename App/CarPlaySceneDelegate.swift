@@ -43,9 +43,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// True when this car session can present video (iOS 26.4+ car with the
     /// video-in-car feature; requires our carplay-video entitlement).
     private var carSupportsVideo: Bool {
+        #if !AERIO_LEGACY_IOS_SDK
         if #available(iOS 26.4, *), let config = sessionConfiguration {
             return config.supportsVideoPlayback
         }
+        #endif
         return false
     }
 
@@ -487,6 +489,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // so no progress bar is drawn. Action .play for selectable rows;
         // .none for the row already playing (selecting it just opens Now
         // Playing, it does not toggle pause).
+        #if !AERIO_LEGACY_IOS_SDK
         if #available(iOS 26.4, *), carSupportsVideo {
             item.playbackConfiguration = CPPlaybackConfiguration(
                 preferredPresentation: .video,
@@ -495,6 +498,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 duration: .zero
             )
         }
+        #endif
         return item
     }
 

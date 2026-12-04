@@ -44,12 +44,12 @@ jobs:
       - name: macOS Safari
         if: ${{ !inputs.providers }}
         run: python3 Scripts/apple_web_qa.py mac
-      - name: iPhone Safari
-        if: ${{ !cancelled() && !inputs.providers }}
-        run: python3 Scripts/apple_web_qa.py iphone
       - name: Measure macOS source-to-screen delay and recovery
         if: ${{ !cancelled() && !inputs.providers && inputs.clock }}
         run: python3 Scripts/apple_web_qa.py mac --clock
+      - name: iPhone Safari
+        if: ${{ !cancelled() && !inputs.providers }}
+        run: python3 Scripts/apple_web_qa.py iphone
       - name: Measure iPhone source-to-screen delay and recovery
         if: ${{ !cancelled() && !inputs.providers && inputs.clock }}
         run: python3 Scripts/apple_web_qa.py iphone --clock
