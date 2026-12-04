@@ -27,7 +27,7 @@ jobs:
           set -eu
           export QA_SITE_KEY="$(python3 -c 'import json,os; print(json.loads(os.environ["QA_CASES"])[0]["site_key"])')"
           "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/web-qa.enc -out "$RUNNER_TEMP/qa-site.zip" -pass env:QA_SITE_KEY
-          echo "bb9cef85e2c015e4ba064a6aa599b5bf0b65f06c470fb1995e9c5fcaf475f44a  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
+          echo "63dcf78cc663f41f763c030f7e85cca3bdac0c89afe376a2679bb0f549219b5b  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
           python3 - <<'PY'
           import os, zipfile
           from pathlib import Path
