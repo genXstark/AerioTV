@@ -1,0 +1,23 @@
+name: iPhone simulator playback
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  playback:
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build Aerio for the simulator
+        shell: bash
+        run: |
+          set -eu
+          xcodebuild -version
+          pod install
+          xcodebuild -quiet -workspace Aerio.xcworkspace -scheme Aerio_iOS -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/aerio" CODE_SIGNING_ALLOWED=NO build
+      - name: Measure native playback
+        env:
+          QA_CASES: ${{ secrets.QA_CASES }}
+        run: python3 Scripts/simulator_playback_qa.py

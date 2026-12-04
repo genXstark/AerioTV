@@ -7866,6 +7866,12 @@ struct MPVPlayerViewRepresentable: UIViewControllerRepresentable {
             case "time-pos":
                 if prop.format == MPV_FORMAT_DOUBLE, let data = prop.data {
                     let timeSec = data.assumingMemoryBound(to: Double.self).pointee
+                    #if os(iOS) && targetEnvironment(simulator) && DEBUG
+                    if ProcessInfo.processInfo.environment["PLAYER_QA_STREAM"] != nil, timeSec.isFinite {
+                        let sample = FileManager.default.temporaryDirectory.appendingPathComponent("qa-position")
+                        try? String(timeSec).write(to: sample, atomically: true, encoding: .utf8)
+                    }
+                    #endif
                     let ms = Int32(timeSec * 1000)
 
                     // First-start detection fallback

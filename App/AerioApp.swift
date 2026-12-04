@@ -620,7 +620,17 @@ struct AerioApp: App {
 
     var body: some Scene {
         WindowGroup {
-            AppEntryView()
+            Group {
+                #if os(iOS) && targetEnvironment(simulator) && DEBUG
+                if let raw = ProcessInfo.processInfo.environment["PLAYER_QA_STREAM"], let url = URL(string: raw) {
+                    SimulatorPlaybackProbe(url: url)
+                } else {
+                    AppEntryView()
+                }
+                #else
+                AppEntryView()
+                #endif
+            }
                 .environmentObject(ThemeManager.shared)
                 // One app-wide surface for "Dispatcharr refused that, and
                 // here is exactly why". Raised from action helpers deep in
@@ -2529,3 +2539,20 @@ enum RewindExitSweep {
         RewindDiskGovernor.shared.purgeAllForExit(reason: reason)
     }
 }
+
+#if os(iOS) && targetEnvironment(simulator) && DEBUG
+private struct SimulatorPlaybackProbe: View {
+    let url: URL
+    @StateObject private var progress = PlayerProgressStore()
+    @StateObject private var attempts = AttemptLogStore()
+
+    var body: some View {
+        MPVPlayerViewRepresentable(
+            urls: [url], headers: [:],
+            isLive: ProcessInfo.processInfo.environment["PLAYER_QA_LIVE"] == "1",
+            nowPlayingTitle: "Playback test", nowPlayingSubtitle: nil, nowPlayingArtworkURL: nil,
+            progressStore: progress, logStore: attempts, onFatalError: { _ in }
+        )
+    }
+}
+#endif
