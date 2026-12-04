@@ -4,25 +4,29 @@ final class InstallTests: XCTestCase {
         continueAfterFailure = false
 #if os(iOS)
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-        safari.launch()
-        for name in ["Continue", "Not Now", "Start Browsing"] {
-            let item = safari.buttons[name].firstMatch
-            if item.exists && item.isHittable { item.tap() }
+        let host = XCUIApplication()
+        let library = safari.buttons["Playlist"]
+        host.launch()
+        let open = host.buttons["Open Wolves TV in Safari"]
+        XCTAssertTrue(open.waitForExistence(timeout: 20), host.debugDescription)
+        for _ in 0..<2 {
+            if library.exists && library.isHittable { break }
+            host.activate()
+            open.tap()
+            XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 55), safari.debugDescription)
+            let limit = Date().addingTimeInterval(45)
+            repeat {
+                if library.waitForExistence(timeout: 2) && library.isHittable { break }
+                for name in ["Continue", "Not Now", "Start Browsing"] {
+                    let item = safari.buttons[name].firstMatch
+                    if item.exists && item.isHittable { item.tap() }
+                }
+            } while Date() < limit
         }
+        XCTAssertTrue(library.exists && library.isHittable, safari.debugDescription)
         func action(_ name: String) -> XCUIElement {
-            safari.descendants(matching: .any).matching(
-                NSPredicate(format: "label ==[c] %@", name)
-            ).firstMatch
+            safari.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", name)).firstMatch
         }
-        let address = safari.descendants(matching: .any).matching(
-            NSPredicate(format: "label ==[c] 'Address' OR label ==[c] 'Address and Search' OR placeholderValue CONTAINS[c] 'website'")
-        ).firstMatch
-        XCTAssertTrue(address.waitForExistence(timeout: 15), safari.debugDescription)
-        address.tap()
-        let field = safari.textFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 8), safari.debugDescription)
-        field.typeText("http://127.0.0.1:18734/\n")
-        XCTAssertTrue(safari.buttons["Playlist"].waitForExistence(timeout: 20), safari.debugDescription)
         let share = safari.descendants(matching: .any).matching(
             NSPredicate(format: "label IN[c] %@", ["Share", "Share…", "Share...", "Share Page"] as NSArray)
         ).firstMatch
@@ -49,10 +53,15 @@ final class InstallTests: XCTestCase {
         }
         XCTAssertTrue(visible(home) || visible(systemHome), safari.debugDescription)
         (visible(home) ? home : systemHome).tap()
-        let confirm = safari.buttons["Add"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 8), safari.debugDescription)
-        confirm.tap()
-        XCUIDevice.shared.press(.home)
+        let standalone = safari.switches["Open as Web App"].firstMatch
+        if standalone.exists && standalone.isHittable && standalone.value as? String == "0" { standalone.tap() }
+        let add = safari.buttons["Add"].firstMatch
+        let systemAdd = springboard.buttons["Add"].firstMatch
+        let addDeadline = Date().addingTimeInterval(15)
+        while !visible(add) && !visible(systemAdd) && Date() < addDeadline { Thread.sleep(forTimeInterval: 0.3) }
+        XCTAssertTrue(visible(add) || visible(systemAdd), safari.debugDescription)
+        (visible(add) ? add : systemAdd).tap()
+        if !safari.wait(for: .runningBackground, timeout: 2) { XCUIDevice.shared.press(.home) }
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let icon = board.icons.matching(NSPredicate(format: "label CONTAINS[c] 'Wolves TV'")).firstMatch
         for _ in 0..<4 {
