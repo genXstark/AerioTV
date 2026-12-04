@@ -34,15 +34,29 @@ final class InstallTests: XCTestCase {
             NSPredicate(format: "label IN[c] %@", ["Share", "Share…", "Share...", "Share Page"] as NSArray)
         ).firstMatch
         let more = safari.buttons["More"].firstMatch
-        // On first launch the toolbar button dismisses a Safari tip before it opens the menu.
+        func tapFrame(_ item: XCUIElement) {
+            let frame = item.frame.intersection(safari.frame)
+            guard !frame.isNull && !frame.isEmpty else {
+                XCTFail("Safari control has no visible frame: " + item.label)
+                return
+            }
+            safari.coordinate(withNormalizedOffset: .zero).withOffset(
+                CGVector(dx: frame.midX - safari.frame.minX, dy: frame.midY - safari.frame.minY)
+            ).tap()
+        }
+        // A new Safari profile can display its first-use tip over More. Tapping neutral
+        // page text dismisses it. Tapping the toolbar by its measured frame also
+        // avoids XCTest attempting to scroll a fixed toolbar into view.
         for _ in 0..<3 {
             if share.exists && share.isHittable { break }
             XCTAssertTrue(more.waitForExistence(timeout: 8), safari.debugDescription)
-            more.tap()
+            let heading = safari.staticTexts["Live TV"].firstMatch
+            if heading.exists && heading.isHittable { tapFrame(heading) }
+            tapFrame(more)
             if share.waitForExistence(timeout: 3) && share.isHittable { break }
         }
         XCTAssertTrue(share.exists && share.isHittable, safari.debugDescription)
-        share.tap()
+        tapFrame(share)
         let home = action("Add to Home Screen")
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let systemHome = springboard.descendants(matching: .any).matching(

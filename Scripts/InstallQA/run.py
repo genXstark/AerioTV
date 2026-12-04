@@ -52,15 +52,9 @@ try:
         run('open','-a','Safari',url)
         destination='platform=macOS'
     else:
-        groups=json.loads(subprocess.check_output(['xcrun','simctl','list','devices','available','-j']))['devices']
-        udid=next(d['udid'] for rt,group in reversed(list(groups.items())) if 'iOS' in rt for d in group if 'iPhone' in d['name'])
-        # Attach Simulator.app to the device so its accessibility service starts
-        # before XCTest requests an automation session on the hosted Mac.
-        subprocess.run(['xcrun','simctl','boot',udid],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        developer = subprocess.check_output(['xcode-select','-p'],text=True).strip()
-        simulator = Path(developer)/'Applications/Simulator.app'
-        run('open','-a',str(simulator),'--args','-CurrentDeviceUDID',udid)
-        run('xcrun','simctl','bootstatus',udid,'-b',timeout=680,stdout=subprocess.DEVNULL)
+        sys.path.insert(0, str(source.parent))
+        from boot_web_simulator import boot_simulator
+        udid = boot_simulator()
         # The test opens Safari via the host app's button. A second cold launch
         # here can hang before XCTest even starts on a hosted Intel simulator.
         print('Simulator is ready for the Home Screen installation test', flush=True)
