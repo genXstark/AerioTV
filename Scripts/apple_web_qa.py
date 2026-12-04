@@ -151,7 +151,7 @@ class Handler(PlayerHandler):
 
 
 server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
-server.media=StreamManager()
+server.media=StreamManager(fixtures/'motion.mp4')
 threading.Thread(target=server.serve_forever,daemon=True).start()
 platform=sys.argv[1]
 if clock:
@@ -196,7 +196,7 @@ def capture():
     while not capture_stop.is_set():
         frame=capture_dir/f'frame-{len(capture_times):04}.png'
         try:
-            proc=subprocess.run(sim+['io',udid,'screenshot',str(frame)],capture_output=True,timeout=6)
+            proc=subprocess.run(sim+['io',udid,'screenshot',str(frame)],capture_output=True,timeout=18)
             if proc.returncode==0 and frame.is_file():
                 capture_times.append((time.monotonic(),frame))
         except subprocess.TimeoutExpired:
@@ -223,14 +223,15 @@ print(json.dumps(result),flush=True)
 (out/(platform+(f'-provider-{provider}' if provider else '-clock' if clock else '')+'.json')).write_text(json.dumps(result,indent=2))
 if capture_thread:
     capture_stop.set()
-    capture_thread.join(8)
+    capture_thread.join(20)
+    print('Captured simulator screenshots:', len(capture_times), flush=True)
     if len(capture_times)>=3:
         concat=capture_dir/'frames.txt'
         timeline=[]
         for (a,frame),(b,_) in zip(capture_times,capture_times[1:]):
             timeline.extend([f"file '{frame.name}'",f"duration {b-a:.3f}"])
         timeline.append(f"file '{capture_times[-1][1].name}'")
-        concat.write_text('\\n'.join(timeline)+'\\n')
+        concat.write_text('\n'.join(timeline)+'\n')
         subprocess.run(['ffmpeg','-v','error','-y','-f','concat','-safe','0','-i',str(concat),
             '-vf','scale=360:-2','-pix_fmt','yuv420p','-c:v','libx264','-movflags','+faststart',
             str(out/'iphone-sampled-walkthrough.mp4')],check=True)
