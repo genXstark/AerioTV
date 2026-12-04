@@ -8,6 +8,7 @@ final class WebPreview: NSObject, UIApplicationDelegate {
         application.isIdleTimerDisabled = true
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
         let view = WKWebView(frame: .zero, configuration: config)
         let controller = UIViewController()
         controller.view = view

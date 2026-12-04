@@ -44,8 +44,11 @@ if provider:
             accounts[parts.netloc]=dict(base=parts.scheme+'://'+parts.netloc,user=unquote(user),
                 password=unquote(password),channel=channel.split('.')[0])
     access=list(accounts.values())[provider-1]
-    movie,series=[('Violent Night 2','Lucky Luke'),('Diary of a Wimpy Kid','Tulsa King')][provider-1]
-    access.update(movie=movie,series=series)
+    title, series, movie_id, series_id, episode_id = [
+        ('Violent Night 2', 'The New Adventures of Lucky Luke', '616094', '22623', '616121'),
+        ('Diary of a Wimpy Kid', 'Tulsa King', '362047', '181', '94034')
+    ][provider-1]
+    access.update(movie=title,series=series,movie_id=movie_id,series_id=series_id,episode_id=episode_id)
 
 
 class Handler(PlayerHandler):
@@ -127,7 +130,6 @@ class Handler(PlayerHandler):
             self.send(data,mimetypes.guess_type(file)[0] or 'application/octet-stream')
 
     def do_POST(self):
-        global access
         if self.path.startswith('/_local/'):
             return super().do_POST()
         if self.path=='/qa/access':
@@ -135,7 +137,6 @@ class Handler(PlayerHandler):
             if not access or not secrets.compare_digest(match,token) or self.headers.get('Origin')!=f'http://127.0.0.1:{server.server_port}':
                 self.send_error(403);return
             payload=access
-            access=None
             self.send(json.dumps(payload).encode(),'application/json')
             return
         if clock and self.path=='/qa/outage':

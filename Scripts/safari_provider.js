@@ -13,6 +13,7 @@
       video.muted=true;video.playsInline=true;button.click();
       await until(()=>video.readyState>=2&&!video.paused&&video.currentTime>0,25000);
       metrics.ready_ms=Math.round(performance.now()-start);
+      metrics.compatible_hls=video.currentSrc.includes('/_local/media/');
       const pos=video.currentTime;
       let frames=0,prev=performance.now(),gap=0,waits=0,id;
       const frame=now=>{frames++;gap=Math.max(gap,now-prev);prev=now;id=video.requestVideoFrameCallback(frame)};
@@ -53,9 +54,20 @@
       stage=view;
       try{
         $('[data-view="'+view+'"]').click();search(term);
-        await until(()=>$('#rows .row')?.textContent.toLowerCase().includes(term.toLowerCase()),35000);
-        if(view==='series'){$('#rows .row').click();await until(()=>$('#rows .row')?.textContent.includes('E1'),20000)}
-        await measure(view==='series'?'episode':'movie',$('#rows .row'));
+        const rowFor=(id,isSeries=false)=>Array.from(document.querySelectorAll('#rows .row')).find(row=>{
+          if(isSeries)return String(row.playable?.id)===id;
+          const path=row.playable?.url;
+          return path && new URL(path).pathname.split('/').pop().split('.')[0]===id;
+        });
+        if(view==='series'){
+          await until(()=>rowFor(access.series_id,true),35000);
+          rowFor(access.series_id,true).click();
+          await until(()=>rowFor(access.episode_id),25000);
+          await measure('episode',rowFor(access.episode_id));
+        }else{
+          await until(()=>rowFor(access.movie_id),35000);
+          await measure('movie',rowFor(access.movie_id));
+        }
       }catch{result.samples.push({kind:view,failed:true})}
     }
     if(result.samples.some(s=>s.failed)||!result.guide)result.failed_stage='sample or guide';
