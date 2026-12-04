@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
+import signal
 
 
 def sim(*args, env=None, quiet=False):
@@ -61,6 +62,7 @@ def playback(index, case, folder):
     start = time.monotonic()
     launch(STREAM=case["url"], LIVE=str(int(case["live"])))
     first = last = previous = picture = None
+    capture = None
     advanced = longest = 0.0
     next_picture = start
     samples = changes = 0
@@ -84,6 +86,11 @@ def playback(index, case, folder):
                 screen = str(folder / "screen.png")
                 sim("io", udid, "screenshot", screen, quiet=True)
                 current = subprocess.check_output([str(folder / "thumbnail"), screen])
+                if index == 0 and samples == 2:
+                    demo = Path(os.environ["RUNNER_TEMP"]) / "native-demo"
+                    (demo / "synthetic-playback.png").write_bytes(Path(screen).read_bytes())
+                    capture = subprocess.Popen(["xcrun","simctl","io",udid,"recordVideo","--codec=h264",
+                                                str(demo/"synthetic-playback.mp4")])
                 if picture is not None and sum(abs(a-b) >= 8 for a,b in zip(picture,current)) >= 20:
                     changes += 1
                 picture = current
@@ -93,6 +100,9 @@ def playback(index, case, folder):
         if last:
             longest = max(longest, time.monotonic()-last)
     finally:
+        if capture:
+            capture.send_signal(signal.SIGINT)
+            capture.wait(timeout=20)
         sim("terminate", udid, bundle, quiet=True)
     print(json.dumps(dict(case=index, launch_to_advancing_clock_ms=round(1000*(first-start)) if first else None,
                           media_seconds=round(advanced,2), max_observed_clock_gap_s=round(longest,2),
@@ -101,6 +111,13 @@ def playback(index, case, folder):
 
 
 failed = False
+demo = Path(os.environ["RUNNER_TEMP"]) / "native-demo"
+demo.mkdir(exist_ok=True)
+# No provider has been configured or sent to the simulator at this point.
+launch()
+time.sleep(5)
+sim("io",udid,"screenshot",str(demo/"first-launch.png"),quiet=True)
+sim("terminate",udid,bundle,quiet=True)
 checked = set()
 for case in list(cases):
     host = urlsplit(case["url"]).netloc

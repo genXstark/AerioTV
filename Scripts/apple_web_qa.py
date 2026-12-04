@@ -3,6 +3,8 @@ import base64
 import json
 import mimetypes
 import os
+import plistlib
+import platform as machine
 import shutil
 import signal
 import subprocess
@@ -20,6 +22,8 @@ out = Path(os.environ['RUNNER_TEMP']) / 'safari-results'
 out.mkdir(exist_ok=True)
 results = {}
 pictures = set()
+loaded = threading.Event()
+client = 'Safari'
 started = time.monotonic()
 clock = ClockSignal(Path(os.environ['RUNNER_TEMP'])/'clock-media') if '--clock' in sys.argv else None
 
@@ -92,6 +96,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(404);return
             data=file.read_bytes()
             if not path and 'check' in parse_qs(url.query):
+                loaded.set()
                 data=data.replace(b'</body>',b'<script defer src="/qa-driver.js"></script></body>')
             self.send(data,mimetypes.guess_type(file)[0] or 'application/octet-stream')
 
@@ -122,7 +127,25 @@ else:
     device=next(d for runtime,group in reversed(list(devices.items())) if 'iOS' in runtime for d in group if 'iPhone' in d['name'])
     udid=device['udid']
     subprocess.run(sim+['bootstatus',udid,'-b'],check=True,timeout=800,stdout=subprocess.DEVNULL)
-    subprocess.run(sim+['openurl',udid,url],check=True)
+    subprocess.run(sim+['launch',udid,'com.apple.mobilesafari'],check=False)
+    opener=subprocess.Popen(sim+['openurl',udid,url])
+    if not loaded.wait(30):
+        if opener.poll() is None: opener.terminate()
+        subprocess.run(sim+['terminate',udid,'com.apple.mobilesafari'],check=False)
+        client='WKWebView'
+        package=Path(os.environ['RUNNER_TEMP'])/'WebPreview.app'
+        package.mkdir(exist_ok=True)
+        sdk=subprocess.check_output(['xcrun','--sdk','iphonesimulator','--show-sdk-path'],text=True).strip()
+        subprocess.run(['xcrun','swiftc','Scripts/qa_webview.swift','-sdk',sdk,'-target',
+                        machine.machine()+'-apple-ios18.0-simulator','-o',str(package/'WebPreview')],check=True)
+        (package/'Info.plist').write_bytes(plistlib.dumps(dict(CFBundleIdentifier='local.qa.webpreview',
+            CFBundleExecutable='WebPreview',CFBundleName='WebPreview',CFBundlePackageType='APPL',
+            CFBundleVersion='1',CFBundleShortVersionString='1',CFBundleSupportedPlatforms=['iPhoneSimulator'],
+            LSRequiresIPhoneOS=True,MinimumOSVersion='18.0',UIDeviceFamily=[1,2],UILaunchScreen={},
+            NSAppTransportSecurity=dict(NSAllowsLocalNetworking=True))))
+        subprocess.run(['codesign','--force','--sign','-',str(package)],check=True)
+        subprocess.run(sim+['install',udid,str(package)],check=True)
+        subprocess.run(sim+['launch',udid,'local.qa.webpreview'],check=True,env=dict(os.environ,SIMCTL_CHILD_FIXTURE_URL=url))
 rec=None
 limit=time.monotonic()+130
 while platform not in results and time.monotonic()<limit:
@@ -138,6 +161,7 @@ if rec:
     rec.send_signal(signal.SIGINT)
     rec.wait(timeout=20)
 result=results.get(platform,dict(platform=platform,failed_stage='no result from Safari'))
+result['client']=client
 print(json.dumps(result),flush=True)
 (out/(platform+('-clock' if clock else '')+'.json')).write_text(json.dumps(result,indent=2))
 server.shutdown()
