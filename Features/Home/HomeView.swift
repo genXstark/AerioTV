@@ -8044,7 +8044,7 @@ struct MainTabView: View {
         )
     }
 
-    private var tabContentView: some View {
+    private var rootTabs: some View {
         TabView(selection: tabSelection) {
             ChannelListView()
                 .aerioPadHidesSystemTabBar()
@@ -8144,6 +8144,10 @@ struct MainTabView: View {
         .aerioRemoteCardContentInset()
         #endif
         // Tab switch latency probe (Logan 2026-09-06, "visual hang").
+    }
+
+    private var trackedTabs: some View {
+        rootTabs
         .onChange(of: selectedTab) { _, _ in
             settingsMiniPeek = false
             #if os(iOS)
@@ -8215,6 +8219,10 @@ struct MainTabView: View {
             if !isSettingsSubviewPushed { scheduleTabBarHealCheck() }
         }
         #endif
+    }
+
+    private var configuredTabs: some View {
+        trackedTabs
         .onAppear {
             startVODCatalogFacts()
             syncTabVisibility()
@@ -8320,6 +8328,10 @@ struct MainTabView: View {
         // 30-minute staleness window still decides whether anything is
         // actually refetched, so steady state adds one cheap age check per
         // tick and at most the pull-to-refresh workload per half hour.
+    }
+
+    private var tabContentView: some View {
+        configuredTabs
         .task(runPeriodicGuideStalenessSweep)
         // Background-work heartbeat logger. When `isAnyBackgroundWork`
         // transitions false → true we start a 15s-tick Task that

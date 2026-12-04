@@ -15,7 +15,7 @@ class ClockSignal:
         self.held = 0
         self.stop = threading.Event()
         self.proc = subprocess.Popen([
-            'ffmpeg','-loglevel','error','-f','rawvideo','-pixel_format','rgb24',
+            'ffmpeg','-y','-loglevel','error','-f','rawvideo','-pixel_format','rgb24',
             '-video_size','320x180','-framerate','15','-i','pipe:0',
             '-c:v','libx264','-preset','ultrafast','-tune','zerolatency','-pix_fmt','yuv420p',
             '-g','15','-sc_threshold','0','-f','hls','-hls_time','1','-hls_list_size','12',

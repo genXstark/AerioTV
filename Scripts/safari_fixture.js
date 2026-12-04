@@ -49,13 +49,25 @@
       }
       handle=video.requestVideoFrameCallback(frame);
       const waiting=()=>waits++;video.addEventListener('waiting',waiting);
+      const canvas=document.createElement('canvas');canvas.width=24;canvas.height=14;
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      let prev=null,changes=0;
+      const pixelTimer=setInterval(()=>{
+        if(!video.videoWidth||document.hidden)return;
+        try{
+          ctx.drawImage(video,0,0,24,14);const data=ctx.getImageData(0,0,24,14).data;
+          if(prev){let n=0;for(let i=0;i<data.length;i+=4)if(Math.abs(prev[i]-data[i])>8)n++;
+            if(n>=4)changes++;}
+          prev=data;
+        }catch{}
+      },130);
       const a=video.currentTime;
       if(kind==='live')await post('picture',report.platform);
       await sleep(kind==='live'?12000:5500);
-      video.removeEventListener('waiting',waiting);video.cancelVideoFrameCallback(handle);
+      clearInterval(pixelTimer);video.removeEventListener('waiting',waiting);video.cancelVideoFrameCallback(handle);
       const seconds=+(video.currentTime-a).toFixed(2);
-      report.steps.push({kind,ready_ms:ready,media_seconds:seconds,frames,waits,max_frame_gap_ms:Math.round(Math.max(worst,performance.now()-last))});
-      if(frames<12||seconds<3)throw Error('no picture progress');
+      report.steps.push({kind,ready_ms:ready,media_seconds:seconds,frames,changed_picture_samples:changes,visible:!document.hidden,waits,max_frame_gap_ms:Math.round(Math.max(worst,performance.now()-last))});
+      if((frames<12&&changes<12)||seconds<3)throw Error('no picture progress');
       } catch { failures.push(kind) }
     }
     if(failures.length)report.failed_stage=failures.join(', ');

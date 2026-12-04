@@ -624,12 +624,7 @@ struct ChannelListView: View {
     @State private var groupOrder: [String] = []
     @State private var groupSortMode: String = GroupSortMode.default.rawValue
 
-    var body: some View {
-        let _ = TabProbe.body("ChannelListView")
-        let _ = TabProbe.probePublishers(channelStore: channelStore, nowPlaying: nowPlaying,
-                                         favorites: favoritesStore, collections: collectionsStore,
-                                         guide: GuideStore.shared)
-        LiveTVStack {
+    private var styledChannelList: some View {
             mainContent
                 #if os(tvOS)
                 .overlay(alignment: .bottom) {
@@ -674,6 +669,10 @@ struct ChannelListView: View {
                 #if os(tvOS)
                 .toolbar(.hidden, for: .navigationBar)
                 #endif
+    }
+
+    private var searchableChannelList: some View {
+        styledChannelList
                 .toolbar {
                     // Sort menu (iOS + tvOS). The iPhone Duo vertical bar
                     // declares its own set (verticalBarActions).
@@ -814,6 +813,15 @@ struct ChannelListView: View {
                 .environment(\.liveSearchMatchLines, searchMatchLines)
                 .sheet(item: $searchProgramInfo) { ProgramInfoView(target: $0) }
                 #endif
+    }
+
+    var body: some View {
+        let _ = TabProbe.body("ChannelListView")
+        let _ = TabProbe.probePublishers(channelStore: channelStore, nowPlaying: nowPlaying,
+                                         favorites: favoritesStore, collections: collectionsStore,
+                                         guide: GuideStore.shared)
+        LiveTVStack {
+            searchableChannelList
                 .onChange(of: selectedGroup)    { _, _ in filterChannels() }
                 .onChange(of: sortModeRaw)      { _, _ in filterChannels() }
                 // #45: re-filter when a collection's membership changes so a
@@ -5466,7 +5474,6 @@ struct ChannelRow: View {
     /// Replayable entries (inside the channel's archive window) carry the
     /// rewind badge and tap straight into catch-up playback; the rest are
     /// dimmed reference rows.
-    @ViewBuilder
     /// Program Info for one schedule entry (expanded row).
     private func presentProgramInfo(for entry: EPGEntry) {
         let start = entry.startTime ?? Date()
