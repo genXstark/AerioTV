@@ -9,21 +9,32 @@ final class InstallTests: XCTestCase {
             let item = safari.buttons[name].firstMatch
             if item.exists && item.isHittable { item.tap() }
         }
-        let share = safari.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Share'")).firstMatch
-        if !share.waitForExistence(timeout: 8) {
-            let more = safari.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'More' OR label CONTAINS[c] 'Page Menu'")).firstMatch
-            XCTAssertTrue(more.waitForExistence(timeout: 6), safari.debugDescription)
+        func action(_ name: String) -> XCUIElement {
+            safari.descendants(matching: .any).matching(
+                NSPredicate(format: "label ==[c] %@", name)
+            ).firstMatch
+        }
+        let share = action("Share")
+        if !share.waitForExistence(timeout: 4) {
+            let more = safari.buttons["More"].firstMatch
+            XCTAssertTrue(more.waitForExistence(timeout: 8), safari.debugDescription)
             more.tap()
         }
-        XCTAssertTrue(share.waitForExistence(timeout: 6), safari.debugDescription)
+        XCTAssertTrue(share.waitForExistence(timeout: 8), safari.debugDescription)
         share.tap()
-        let home = safari.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Add to Home Screen'")).firstMatch
+        let home = action("Add to Home Screen")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let systemHome = springboard.descendants(matching: .any).matching(
+            NSPredicate(format: "label ==[c] 'Add to Home Screen'")
+        ).firstMatch
+        func visible(_ item: XCUIElement) -> Bool { item.exists && item.isHittable }
         for _ in 0..<5 {
-            if home.exists && home.isHittable { break }
-            safari.swipeUp()
+            if visible(home) || visible(systemHome) { break }
+            let expand = action("View More")
+            if visible(expand) { expand.tap() } else { safari.swipeUp() }
         }
-        XCTAssertTrue(home.exists && home.isHittable, safari.debugDescription)
-        home.tap()
+        XCTAssertTrue(visible(home) || visible(systemHome), safari.debugDescription)
+        (visible(home) ? home : systemHome).tap()
         let confirm = safari.buttons["Add"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 8), safari.debugDescription)
         confirm.tap()
@@ -49,13 +60,7 @@ final class InstallTests: XCTestCase {
         let confirm = safari.buttons["Add"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 10), safari.debugDescription)
         confirm.click()
-        let apps = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")
-        let exists = NSPredicate { _,_ in
-            (try? FileManager.default.contentsOfDirectory(atPath: apps.path))?.contains {
-                $0.lowercased().contains("wolves tv") && $0.hasSuffix(".app")
-            } == true
-        }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: exists, object: nil)], timeout: 15), .completed)
+        // The host process checks the actual login user's Applications folder.
 #endif
         let photo = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         photo.name = "Installed Wolves TV"
