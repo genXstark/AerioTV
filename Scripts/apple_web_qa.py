@@ -7,6 +7,7 @@ import plistlib
 import platform as machine
 import shutil
 import signal
+import secrets
 import subprocess
 import sys
 import threading
@@ -14,7 +15,7 @@ import time
 from qa_clock import ClockSignal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit, parse_qs, unquote
 
 site = Path(os.environ['RUNNER_TEMP']) / 'qa-site'
 fixtures = Path('Scripts/Fixtures')
@@ -26,6 +27,20 @@ loaded = threading.Event()
 client = 'Safari'
 started = time.monotonic()
 clock = ClockSignal(Path(os.environ['RUNNER_TEMP'])/'clock-media') if '--clock' in sys.argv else None
+provider=int(os.environ.get('QA_PROVIDER','0'))
+access=None
+token=secrets.token_urlsafe(32)
+if provider:
+    accounts={}
+    for case in json.loads(os.environ.pop('QA_CASES')):
+        parts=urlsplit(case['url'])
+        if case['live'] and parts.netloc not in accounts:
+            _,user,password,channel=parts.path.strip('/').split('/')
+            accounts[parts.netloc]=dict(base=parts.scheme+'://'+parts.netloc,user=unquote(user),
+                password=unquote(password),channel=channel.split('.')[0])
+    access=list(accounts.values())[provider-1]
+    movie,series=[('Violent Night 2','Lucky Luke'),('Diary of a Wimpy Kid','Tulsa King')][provider-1]
+    access.update(movie=movie,series=series)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -89,7 +104,8 @@ class Handler(BaseHTTPRequestHandler):
             try: self.wfile.write(data[a:b+1])
             except (BrokenPipeError,ConnectionResetError): pass
         elif path=='qa-driver.js':
-            self.send(Path('Scripts/safari_clock.js' if clock else 'Scripts/safari_fixture.js').read_bytes(),'application/javascript')
+            driver='safari_provider.js' if provider else 'safari_clock.js' if clock else 'safari_fixture.js'
+            self.send((Path('Scripts')/driver).read_bytes(),'application/javascript')
         else:
             file=(site/(path or 'index.html')).resolve()
             if not file.is_relative_to(site.resolve()) or not file.is_file():
@@ -101,6 +117,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send(data,mimetypes.guess_type(file)[0] or 'application/octet-stream')
 
     def do_POST(self):
+        global access
+        if self.path=='/qa/access':
+            match=self.rfile.read(min(256,int(self.headers.get('Content-Length',0)))).decode()
+            if not access or not secrets.compare_digest(match,token) or self.headers.get('Origin')!=f'http://127.0.0.1:{server.server_port}':
+                self.send_error(403);return
+            payload=access
+            access=None
+            self.send(json.dumps(payload).encode(),'application/json')
+            return
         if clock and self.path=='/qa/outage':
             clock.resume=time.monotonic()+8
             self.send(str(time.time_ns()//1_000_000+8000).encode(),'text/plain')
@@ -119,6 +144,7 @@ platform=sys.argv[1]
 if clock:
     time.sleep(7)
 url=f'http://127.0.0.1:{server.server_port}/?check={platform}'
+if provider: url+='#'+token
 if platform=='mac':
     subprocess.run(['open','-a','Safari',url],check=True)
 else:
@@ -148,7 +174,7 @@ else:
         subprocess.run(sim+['terminate',udid,'local.qa.webpreview'],check=False,stderr=subprocess.DEVNULL)
         subprocess.run(sim+['launch',udid,'local.qa.webpreview'],check=True,env=dict(os.environ,SIMCTL_CHILD_FIXTURE_URL=url))
 rec=None
-limit=time.monotonic()+130
+limit=time.monotonic()+(210 if provider else 130)
 while platform not in results and time.monotonic()<limit:
     if platform in pictures:
         pictures.remove(platform)
@@ -163,8 +189,9 @@ if rec:
     rec.wait(timeout=20)
 result=results.get(platform,dict(platform=platform,failed_stage='no result from Safari'))
 result['client']=client
+if provider: result['provider']=provider
 print(json.dumps(result),flush=True)
-(out/(platform+('-clock' if clock else '')+'.json')).write_text(json.dumps(result,indent=2))
+(out/(platform+(f'-provider-{provider}' if provider else '-clock' if clock else '')+'.json')).write_text(json.dumps(result,indent=2))
 server.shutdown()
 if clock: clock.close()
 sys.exit(int('failed_stage' in result))

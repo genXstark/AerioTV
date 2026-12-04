@@ -6,6 +6,10 @@ on:
         description: Measure the timestamped stream and eight-second outage
         type: boolean
         default: true
+      providers:
+        description: Test the two authorized services in desktop Safari
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -35,19 +39,32 @@ jobs:
                       target.write_bytes(zip.read(info))
           PY
       - name: macOS Safari
+        if: ${{ !inputs.providers }}
         run: python3 Scripts/apple_web_qa.py mac
       - name: iPhone Safari
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.providers }}
         run: python3 Scripts/apple_web_qa.py iphone
       - name: Locate the timestamp fixture encoder
-        if: ${{ !cancelled() && inputs.clock }}
+        if: ${{ !cancelled() && !inputs.providers && inputs.clock }}
         run: command -v ffmpeg || brew install ffmpeg
       - name: Measure macOS source-to-screen delay and recovery
-        if: ${{ !cancelled() && inputs.clock }}
+        if: ${{ !cancelled() && !inputs.providers && inputs.clock }}
         run: python3 Scripts/apple_web_qa.py mac --clock
       - name: Measure iPhone source-to-screen delay and recovery
-        if: ${{ !cancelled() && inputs.clock }}
+        if: ${{ !cancelled() && !inputs.providers && inputs.clock }}
         run: python3 Scripts/apple_web_qa.py iphone --clock
+      - name: Check provider one in Safari
+        if: ${{ !cancelled() && inputs.providers }}
+        env:
+          QA_CASES: ${{ secrets.QA_CASES }}
+          QA_PROVIDER: '1'
+        run: python3 Scripts/apple_web_qa.py mac
+      - name: Check provider two in Safari
+        if: ${{ !cancelled() && inputs.providers }}
+        env:
+          QA_CASES: ${{ secrets.QA_CASES }}
+          QA_PROVIDER: '2'
+        run: python3 Scripts/apple_web_qa.py mac
       - name: Save synthetic playback results
         if: always()
         uses: actions/upload-artifact@v4
