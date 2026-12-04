@@ -5,7 +5,7 @@
     while(!predicate()){if(performance.now()>end)throw Error('timeout');await sleep(100)}
   }
   function search(term){$('#search').value=term;$('#search').dispatchEvent(new Event('input'))}
-  const result={platform:'mac',samples:[]}, video=$('video');
+  const result={platform:new URLSearchParams(location.search).get('check'),samples:[]}, video=$('video');
   async function measure(kind,button){
     const metrics={kind},start=performance.now();
     result.samples.push(metrics);
@@ -44,6 +44,10 @@
     const row=$('#rows .row[data-stream="'+access.channel+'"]');
     if(!row)throw Error();
     try{await until(()=>/Now ·|\d+:\d+/.test(row.textContent),8000);result.guide=true}catch{result.guide=false}
+    row.parentElement.querySelector('.programme-button').click();
+    await until(()=>$('#programme-list p'),10000);
+    result.schedule_rows=$('#programme-list').children.length;
+    $('#programme .close').click();
     await measure('live',row);
     for(const [view,term] of [['movies',access.movie],['series',access.series]]){
       stage=view;
@@ -56,6 +60,7 @@
     }
     if(result.samples.some(s=>s.failed)||!result.guide)result.failed_stage='sample or guide';
   }catch{result.failed_stage=stage}
+  if (!$('#stop').hidden) $('#stop').click();
   video.pause();video.removeAttribute('src');video.load();
   await fetch('/qa/result',{method:'POST',body:JSON.stringify(result)});
 })();

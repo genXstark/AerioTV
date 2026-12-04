@@ -11771,7 +11771,9 @@ extension EnvironmentValues {
     /// landscape; Apple Tech Talk 111462, "Design for iPhone Duo"). Read it
     /// inside a NavigationStack. Always false before iOS 27.1.
     var aerioVerticalBarActive: Bool {
+        #if !AERIO_LEGACY_IOS_SDK
         if #available(iOS 27.1, *) { return toolbarVerticalEdge != nil }
+        #endif
         return false
     }
 }
@@ -11844,6 +11846,9 @@ private struct VerticalBarControlATVItem: ViewModifier {
     @ObservedObject private var model = VerticalBarControlATV.shared
     func body(content: Content) -> some View {
         Group {
+            #if AERIO_LEGACY_IOS_SDK
+            content
+            #else
             if #available(iOS 27.1, *), vertical, model.available {
                 content.toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -11861,6 +11866,7 @@ private struct VerticalBarControlATVItem: ViewModifier {
             } else {
                 content
             }
+            #endif
         }
         .onChange(of: vertical, initial: true) { _, value in
             if model.verticalBarActive != value { model.verticalBarActive = value }
@@ -11933,11 +11939,15 @@ extension View {
 private struct VerticalBarOffForPlayer: ViewModifier {
     let off: Bool
     func body(content: Content) -> some View {
+        #if AERIO_LEGACY_IOS_SDK
+        content
+        #else
         if #available(iOS 27.1, *) {
             content.toolbarVerticalBehavior(off ? .disabled : .automatic)
         } else {
             content
         }
+        #endif
     }
 }
 

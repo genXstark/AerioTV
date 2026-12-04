@@ -10,6 +10,7 @@
     await fetch('/qa/'+path,{method:'POST',body:JSON.stringify(value)});
   }
   let stage='install';
+  let failures=[];
   try{
     if(report.platform==='iphone')await fetch('/qa/recorder-ready');
     const manifest=await (await fetch($('link[rel="manifest"]').href)).json();
@@ -28,6 +29,7 @@
     const video=$('video');video.muted=true;video.playsInline=true;
     for(const kind of ['live','next','movie','episode']){
       stage=kind;
+      try {
       if(kind==='movie'||kind==='episode'){
         const view=kind==='movie'?'movies':'series';
         $('[data-view="'+view+'"]').click();
@@ -52,9 +54,11 @@
       await sleep(kind==='live'?12000:5500);
       video.removeEventListener('waiting',waiting);video.cancelVideoFrameCallback(handle);
       const seconds=+(video.currentTime-a).toFixed(2);
-      report.steps.push({kind,ready_ms:ready,media_seconds:seconds,frames,waits,max_frame_gap_ms:Math.round(worst)});
+      report.steps.push({kind,ready_ms:ready,media_seconds:seconds,frames,waits,max_frame_gap_ms:Math.round(Math.max(worst,performance.now()-last))});
       if(frames<12||seconds<3)throw Error('no picture progress');
+      } catch { failures.push(kind) }
     }
+    if(failures.length)report.failed_stage=failures.join(', ');
   }catch{report.failed_stage=stage}
   $('video')?.pause();
   await post('result',report);

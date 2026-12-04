@@ -7189,11 +7189,15 @@ extension ChannelListView {
     struct LiveTVVerticalBarToolbar: ViewModifier {
         let owner: ChannelListView
         func body(content: Content) -> some View {
+            #if AERIO_LEGACY_IOS_SDK
+            content
+            #else
             if #available(iOS 27.1, *), owner.verticalBar, owner.isPhoneIdiom {
                 content.toolbar { owner.verticalBarActions }
             } else {
                 content
             }
+            #endif
         }
     }
 
@@ -7202,6 +7206,7 @@ extension ChannelListView {
     /// Items overflow bottom to top into the system's own menu when the
     /// column is short; Search keeps the high priority, the avatar the low
     /// one. Icons take the bar's default (untinted) color, like the tab bar.
+    #if !AERIO_LEGACY_IOS_SDK
     @available(iOS 27.1, *)
     @ToolbarContentBuilder
     fileprivate var verticalBarActions: some ToolbarContent {
@@ -7281,6 +7286,7 @@ extension ChannelListView {
         .axisBehavior(.verticalPreferred)
         .visibilityPriority(.low)
     }
+    #endif
 }
 
 private struct PerIdiomSearchableModifier: ViewModifier {

@@ -17,7 +17,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs, unquote
 
-site = Path(os.environ['RUNNER_TEMP']) / 'qa-site'
+review_build = Path(os.environ['RUNNER_TEMP']) / 'qa-site'
+site = review_build / 'site'
+sys.path.insert(0, str(review_build))
+from serve import Handler as PlayerHandler
+from local_media import StreamManager
 fixtures = Path('Scripts/Fixtures')
 out = Path(os.environ['RUNNER_TEMP']) / 'safari-results'
 out.mkdir(exist_ok=True)
@@ -44,7 +48,7 @@ if provider:
     access.update(movie=movie,series=series)
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(PlayerHandler):
     def log_message(self,*args):
         pass
 
@@ -58,6 +62,8 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError,ConnectionResetError): pass
 
     def do_GET(self):
+        if self.path.startswith('/_local/'):
+            return super().do_GET()
         url=urlsplit(self.path)
         path=url.path.strip('/')
         if path=='qa/recorder-ready':
@@ -122,6 +128,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         global access
+        if self.path.startswith('/_local/'):
+            return super().do_POST()
         if self.path=='/qa/access':
             match=self.rfile.read(min(256,int(self.headers.get('Content-Length',0)))).decode()
             if not access or not secrets.compare_digest(match,token) or self.headers.get('Origin')!=f'http://127.0.0.1:{server.server_port}':
@@ -143,6 +151,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+server.media=StreamManager()
 threading.Thread(target=server.serve_forever,daemon=True).start()
 platform=sys.argv[1]
 if clock:
@@ -177,18 +186,30 @@ else:
         subprocess.run(sim+['install',udid,str(package)],check=True)
         subprocess.run(sim+['terminate',udid,'local.qa.webpreview'],check=False,stderr=subprocess.DEVNULL)
         subprocess.run(sim+['launch',udid,'local.qa.webpreview'],check=True,env=dict(os.environ,SIMCTL_CHILD_FIXTURE_URL=url))
-rec=None
-if platform=='iphone' and not clock:
-    help_text=subprocess.run(sim+['help','io'],capture_output=True,text=True)
-    arguments=['--codec=h264']
-    if 'fmp4' in help_text.stdout+help_text.stderr:
-        arguments.append('--type=fmp4')
-    rec=subprocess.Popen(sim+['io',udid,'recordVideo',*arguments,str(out/'iphone-demo.mp4')],start_new_session=True)
-    time.sleep(2)
-    recorder_ready.set()
+# Record the simulator's actual picture. Periodic stills avoid interference between
+# simctl's screen recorder and WebKit frame callbacks on the shared Intel runner.
+capture_stop=threading.Event()
+capture_dir=Path(os.environ['RUNNER_TEMP'])/'web-capture'
+capture_times=[]
+def capture():
+    capture_dir.mkdir(exist_ok=True)
+    while not capture_stop.is_set():
+        frame=capture_dir/f'frame-{len(capture_times):04}.png'
+        try:
+            proc=subprocess.run(sim+['io',udid,'screenshot',str(frame)],capture_output=True,timeout=6)
+            if proc.returncode==0 and frame.is_file():
+                capture_times.append((time.monotonic(),frame))
+        except subprocess.TimeoutExpired:
+            pass
+        capture_stop.wait(1)
+capture_thread=None
+if platform=='iphone' and not clock and not provider:
+    capture_thread=threading.Thread(target=capture,daemon=True)
+    capture_thread.start()
+recorder_ready.set()
 limit=time.monotonic()+(210 if provider else 130)
 while platform not in results and time.monotonic()<limit:
-    if platform in pictures:
+    if platform in pictures and not provider:
         pictures.remove(platform)
         if platform=='iphone':
             subprocess.run(sim+['io',udid,'screenshot',str(out/'iphone.png')],check=True)
@@ -200,11 +221,21 @@ result['client']=client
 if provider: result['provider']=provider
 print(json.dumps(result),flush=True)
 (out/(platform+(f'-provider-{provider}' if provider else '-clock' if clock else '')+'.json')).write_text(json.dumps(result,indent=2))
-if rec and rec.poll() is None:
-    os.killpg(rec.pid,signal.SIGINT)
-    try: rec.wait(timeout=55)
-    except subprocess.TimeoutExpired:
-        os.killpg(rec.pid,signal.SIGTERM)
+if capture_thread:
+    capture_stop.set()
+    capture_thread.join(8)
+    if len(capture_times)>=3:
+        concat=capture_dir/'frames.txt'
+        timeline=[]
+        for (a,frame),(b,_) in zip(capture_times,capture_times[1:]):
+            timeline.extend([f"file '{frame.name}'",f"duration {b-a:.3f}"])
+        timeline.append(f"file '{capture_times[-1][1].name}'")
+        concat.write_text('\\n'.join(timeline)+'\\n')
+        subprocess.run(['ffmpeg','-v','error','-y','-f','concat','-safe','0','-i',str(concat),
+            '-vf','scale=360:-2','-pix_fmt','yuv420p','-c:v','libx264','-movflags','+faststart',
+            str(out/'iphone-sampled-walkthrough.mp4')],check=True)
+for key in list(server.media.streams):
+    server.media.close(key)
 server.shutdown()
 if clock: clock.close()
 sys.exit(int('failed_stage' in result))

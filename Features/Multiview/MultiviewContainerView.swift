@@ -3288,6 +3288,7 @@ struct HalfFoldGeometry: Equatable {
     /// shape counts too. nil for anything else (flat, closed, a vertical
     /// fold, the camera).
     static func from(_ proxy: GeometryProxy) -> HalfFoldGeometry? {
+        #if !AERIO_LEGACY_IOS_SDK
         guard #available(iOS 27.1, *) else { return nil }
         let size = proxy.size
         guard size.width > 0, size.height > 0 else { return nil }
@@ -3310,6 +3311,7 @@ struct HalfFoldGeometry: Equatable {
                 return HalfFoldGeometry(foldTop: f.minY, foldBottom: f.maxY, height: size.height)
             }
         }
+        #endif
         return nil
     }
 }

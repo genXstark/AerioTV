@@ -22,11 +22,12 @@ jobs:
           persist-credentials: false
       - name: Prepare local review build
         env:
-          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
+          QA_CASES: ${{ secrets.QA_CASES }}
         run: |
           set -eu
+          export QA_SITE_KEY="$(python3 -c 'import json,os; print(json.loads(os.environ["QA_CASES"])[0]["site_key"])')"
           "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/web-qa.enc -out "$RUNNER_TEMP/qa-site.zip" -pass env:QA_SITE_KEY
-          echo "58f544bc1759a4b0d6c32f8c2da0f08a5e85d8b24f23b572633e0a3ef4e526ef  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
+          echo "5e581e34a21b2fdc52a5bb89bcaf2a83f7d1531bf08f85d1884c50393f00b4d2  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
           python3 - <<'PY'
           import os, zipfile
           from pathlib import Path
@@ -38,15 +39,14 @@ jobs:
                       target.parent.mkdir(parents=True,exist_ok=True)
                       target.write_bytes(zip.read(info))
           PY
+      - name: Locate the media encoder
+        run: command -v ffmpeg || brew install ffmpeg
       - name: macOS Safari
         if: ${{ !inputs.providers }}
         run: python3 Scripts/apple_web_qa.py mac
       - name: iPhone Safari
         if: ${{ !cancelled() && !inputs.providers }}
         run: python3 Scripts/apple_web_qa.py iphone
-      - name: Locate the timestamp fixture encoder
-        if: ${{ !cancelled() && !inputs.providers && inputs.clock }}
-        run: command -v ffmpeg || brew install ffmpeg
       - name: Measure macOS source-to-screen delay and recovery
         if: ${{ !cancelled() && !inputs.providers && inputs.clock }}
         run: python3 Scripts/apple_web_qa.py mac --clock
@@ -65,6 +65,18 @@ jobs:
           QA_CASES: ${{ secrets.QA_CASES }}
           QA_PROVIDER: '2'
         run: python3 Scripts/apple_web_qa.py mac
+      - name: Check provider one on iPhone
+        if: ${{ !cancelled() && inputs.providers }}
+        env:
+          QA_CASES: ${{ secrets.QA_CASES }}
+          QA_PROVIDER: '1'
+        run: python3 Scripts/apple_web_qa.py iphone
+      - name: Check provider two on iPhone
+        if: ${{ !cancelled() && inputs.providers }}
+        env:
+          QA_CASES: ${{ secrets.QA_CASES }}
+          QA_PROVIDER: '2'
+        run: python3 Scripts/apple_web_qa.py iphone
       - name: Save synthetic playback results
         if: always()
         uses: actions/upload-artifact@v4

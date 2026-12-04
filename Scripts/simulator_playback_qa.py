@@ -9,7 +9,7 @@ from urllib.parse import urlsplit, urlunsplit, unquote
 from tempfile import TemporaryDirectory
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+from threading import Event, Thread
 import signal
 
 
@@ -61,49 +61,50 @@ def playback(index, case, folder):
     position_file.unlink(missing_ok=True)
     start = time.monotonic()
     launch(STREAM=case["url"], LIVE=str(int(case["live"])))
-    first = last = previous = picture = None
-    capture = None
+    first = last = previous = None
     advanced = longest = 0.0
-    next_picture = start
-    samples = changes = 0
+    stats={"samples":0,"changes":0}
+    stop=Event()
+    def observe_picture():
+        picture=None
+        while not stop.wait(2):
+            if first is None: continue
+            screen=folder/"screen.png"
+            try:
+                sim("io",udid,"screenshot",str(screen),quiet=True)
+                current=subprocess.check_output([str(folder/"thumbnail"),str(screen)])
+            except (OSError,subprocess.CalledProcessError):
+                continue
+            if picture is not None and sum(abs(a-b)>=8 for a,b in zip(picture,current))>=20:
+                stats["changes"]+=1
+            if index==0 and stats["samples"]==2:
+                (Path(os.environ["RUNNER_TEMP"])/"native-demo/synthetic-playback.png").write_bytes(screen.read_bytes())
+            picture=current
+            stats["samples"]+=1
+    observer=Thread(target=observe_picture,daemon=True)
+    observer.start()
     try:
         while True:
-            now = time.monotonic()
-            if now - (first or start) >= (35 if first else 50):
-                break
+            now=time.monotonic()
+            if now-(first or start)>=(35 if first else 50): break
             try:
-                pos = float(position_file.read_text())
-            except (OSError, ValueError):
+                pos=float(position_file.read_text())
+            except (OSError,ValueError):
                 time.sleep(.2)
                 continue
-            if previous is not None and pos > previous:
-                first = first or now
-                longest = max(longest, now-(last or now))
-                last = now
-                advanced += min(pos-previous, 5.0)
-            previous = pos
-            if first and now >= next_picture:
-                screen = str(folder / "screen.png")
-                sim("io", udid, "screenshot", screen, quiet=True)
-                current = subprocess.check_output([str(folder / "thumbnail"), screen])
-                if index == 0 and samples == 2:
-                    demo = Path(os.environ["RUNNER_TEMP"]) / "native-demo"
-                    (demo / "synthetic-playback.png").write_bytes(Path(screen).read_bytes())
-                    capture = subprocess.Popen(["xcrun","simctl","io",udid,"recordVideo","--codec=h264",
-                                                str(demo/"synthetic-playback.mp4")])
-                if picture is not None and sum(abs(a-b) >= 8 for a,b in zip(picture,current)) >= 20:
-                    changes += 1
-                picture = current
-                samples += 1
-                next_picture = time.monotonic()+2.5
+            if previous is not None and pos>previous:
+                first=first or now
+                longest=max(longest,now-(last or now))
+                last=now
+                advanced+=min(pos-previous,5.0)
+            previous=pos
             time.sleep(.2)
-        if last:
-            longest = max(longest, time.monotonic()-last)
+        if last: longest=max(longest,time.monotonic()-last)
     finally:
-        if capture:
-            capture.send_signal(signal.SIGINT)
-            capture.wait(timeout=20)
-        sim("terminate", udid, bundle, quiet=True)
+        stop.set()
+        observer.join(10)
+        sim("terminate",udid,bundle,quiet=True)
+    samples,changes=stats["samples"],stats["changes"]
     print(json.dumps(dict(case=index, launch_to_advancing_clock_ms=round(1000*(first-start)) if first else None,
                           media_seconds=round(advanced,2), max_observed_clock_gap_s=round(longest,2),
                           picture_samples=samples, changed_pictures=changes)), flush=True)
