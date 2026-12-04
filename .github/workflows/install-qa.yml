@@ -1,10 +1,16 @@
 name: Apple web app installation
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      apple_silicon:
+        description: Use a standard Apple Silicon runner when capacity allows
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   install:
-    runs-on: macos-15
+    runs-on: ${{ inputs.apple_silicon && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 38
     steps:
       - uses: actions/checkout@v4
