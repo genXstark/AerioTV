@@ -36,8 +36,12 @@ if not mac:
     threading.Thread(target=probe.serve_forever,daemon=True).start()
     report=f"<script>if(navigator.standalone || matchMedia('(display-mode: standalone)').matches) new Image().src='http://127.0.0.1:{probe.server_port}{path}'</script>"
     index.write_bytes(original.replace(b'</body>',report.encode()+b'</body>'))
-server=subprocess.Popen([sys.executable,str(temp/'qa-site/serve.py'),'--port','18734'])
-url='http://127.0.0.1:18734/'
+if mac:
+    server=subprocess.Popen(['/bin/sh',str(temp/'qa-site/Start on Mac.command')],start_new_session=True)
+    url='http://127.0.0.1:8787/'
+else:
+    server=subprocess.Popen([sys.executable,str(temp/'qa-site/serve.py'),'--port','18734'])
+    url='http://127.0.0.1:18734/'
 def run(*args,**kw):
     subprocess.run(args,check=True,**kw)
 try:
@@ -49,7 +53,6 @@ try:
         except OSError:time.sleep(.3)
     else:raise RuntimeError('Review player did not start')
     if mac:
-        run('open','-a','Safari',url)
         destination='platform=macOS'
     else:
         sys.path.insert(0, str(source.parent))
@@ -113,5 +116,9 @@ finally:
         probe.shutdown()
         probe.server_close()
         index.write_bytes(original)
-    server.terminate()
+    if mac:
+        import signal
+        os.killpg(server.pid,signal.SIGTERM)
+    else:
+        server.terminate()
     server.wait(timeout=5)
