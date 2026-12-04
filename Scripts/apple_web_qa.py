@@ -167,30 +167,42 @@ if platform=='mac':
     subprocess.run(['open','-a','Safari',url],check=True)
 else:
     sim=['xcrun','simctl']
-    devices=json.loads(subprocess.check_output(sim+['list','devices','available','-j']))['devices']
+    devices=json.loads(subprocess.check_output(sim+['list','devices','available','-j'],timeout=45))['devices']
     device=next(d for runtime,group in reversed(list(devices.items())) if 'iOS' in runtime for d in group if 'iPhone' in d['name'])
     udid=device['udid']
-    subprocess.run(sim+['bootstatus',udid,'-b'],check=True,timeout=800,stdout=subprocess.DEVNULL)
-    subprocess.run(sim+['launch',udid,'com.apple.mobilesafari'],check=False)
-    opener=subprocess.Popen(sim+['openurl',udid,url])
-    if not loaded.wait(30):
-        if opener.poll() is None: opener.terminate()
-        subprocess.run(sim+['terminate',udid,'com.apple.mobilesafari'],check=False)
+    print('Starting the selected iPhone Simulator',flush=True)
+    developer=subprocess.check_output(['xcode-select','-p'],text=True,timeout=15).strip()
+    subprocess.run(sim+['boot',udid],capture_output=True,timeout=35)
+    subprocess.run(['open','-a',str(Path(developer)/'Applications/Simulator.app'),'--args','-CurrentDeviceUDID',udid],
+                   check=True,timeout=25)
+    subprocess.run(sim+['bootstatus',udid,'-b'],check=True,timeout=600,stdout=subprocess.DEVNULL)
+    print('Simulator booted; opening the page in Safari',flush=True)
+    # openurl brings Safari to the foreground itself. A separate synchronous
+    # launch can hang on cold simulators before openurl has a chance to run.
+    opener=subprocess.Popen(sim+['openurl',udid,url],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    if not loaded.wait(40):
+        if opener.poll() is None:
+            opener.kill()
+            opener.wait(timeout=5)
+        try: subprocess.run(sim+['terminate',udid,'com.apple.mobilesafari'],capture_output=True,timeout=12)
+        except subprocess.TimeoutExpired: pass
+        print('Safari did not load the local page; launching the WebKit test app',flush=True)
         client='WKWebView'
         package=Path(os.environ['RUNNER_TEMP'])/'WebPreview.app'
         package.mkdir(exist_ok=True)
         sdk=subprocess.check_output(['xcrun','--sdk','iphonesimulator','--show-sdk-path'],text=True).strip()
         subprocess.run(['xcrun','swiftc','Scripts/qa_webview.swift','-sdk',sdk,'-target',
-                        machine.machine()+'-apple-ios18.0-simulator','-o',str(package/'WebPreview')],check=True)
+                        machine.machine()+'-apple-ios18.0-simulator','-o',str(package/'WebPreview')],check=True,timeout=110)
         (package/'Info.plist').write_bytes(plistlib.dumps(dict(CFBundleIdentifier='local.qa.webpreview',
             CFBundleExecutable='WebPreview',CFBundleName='WebPreview',CFBundlePackageType='APPL',
             CFBundleVersion='1',CFBundleShortVersionString='1',CFBundleSupportedPlatforms=['iPhoneSimulator'],
             LSRequiresIPhoneOS=True,MinimumOSVersion='18.0',UIDeviceFamily=[1,2],UILaunchScreen={},
             NSAppTransportSecurity=dict(NSAllowsLocalNetworking=True))))
         subprocess.run(['codesign','--force','--sign','-',str(package)],check=True)
-        subprocess.run(sim+['install',udid,str(package)],check=True)
-        subprocess.run(sim+['terminate',udid,'local.qa.webpreview'],check=False,stderr=subprocess.DEVNULL)
-        subprocess.run(sim+['launch',udid,'local.qa.webpreview'],check=True,env=dict(os.environ,SIMCTL_CHILD_FIXTURE_URL=url))
+        subprocess.run(sim+['install',udid,str(package)],check=True,timeout=90)
+        try: subprocess.run(sim+['terminate',udid,'local.qa.webpreview'],capture_output=True,timeout=12)
+        except subprocess.TimeoutExpired: pass
+        subprocess.run(sim+['launch',udid,'local.qa.webpreview'],check=True,timeout=45,env=dict(os.environ,SIMCTL_CHILD_FIXTURE_URL=url))
 # Record the simulator's actual picture. Periodic stills avoid interference between
 # simctl's screen recorder and WebKit frame callbacks on the shared Intel runner.
 capture_stop=threading.Event()
@@ -212,6 +224,7 @@ if platform=='iphone' and '--capture' in sys.argv:
     capture_thread=threading.Thread(target=capture,daemon=True)
     capture_thread.start()
 recorder_ready.set()
+print('Waiting for playback measurements from '+client,flush=True)
 limit=time.monotonic()+(210 if provider else 130)
 while platform not in results and time.monotonic()<limit:
     if platform in pictures and '--capture' in sys.argv:
