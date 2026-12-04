@@ -1,4 +1,7 @@
 """Use Apple's desktop and mobile UI test runners to install the real web player."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import secrets
+import threading
 import json
 import plistlib
 import os
@@ -15,6 +18,24 @@ source=Path(__file__).resolve().parent
 temp=Path(os.environ['RUNNER_TEMP'])
 results=temp/'install-results'
 results.mkdir(exist_ok=True)
+witness=threading.Event()
+probe=None
+index=temp/'qa-site/site/index.html'
+original=index.read_bytes()
+if not mac:
+    path='/'+secrets.token_urlsafe(16)
+    class Witness(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path==path:
+                witness.set()
+                self.send_response(204)
+            else: self.send_response(404)
+            self.end_headers()
+        def log_message(self,*args): pass
+    probe=ThreadingHTTPServer(('127.0.0.1',0),Witness)
+    threading.Thread(target=probe.serve_forever,daemon=True).start()
+    report=f"<script>if(navigator.standalone || matchMedia('(display-mode: standalone)').matches) new Image().src='http://127.0.0.1:{probe.server_port}{path}'</script>"
+    index.write_bytes(original.replace(b'</body>',report.encode()+b'</body>'))
 server=subprocess.Popen([sys.executable,str(temp/'qa-site/serve.py'),'--port','18734'])
 url='http://127.0.0.1:18734/'
 def run(*args,**kw):
@@ -80,8 +101,14 @@ try:
                 raise RuntimeError('Installed web app did not register a running process')
             evidence.update(bundle=bundle.name, launched=True)
         else:
-            evidence['home_icon_launched'] = True
+            if not witness.wait(25):
+                raise RuntimeError('Home Screen icon did not open the review URL in standalone mode')
+            evidence.update(home_icon_launched=True, standalone_page_loaded=True)
         (results/(platform+'.json')).write_text(json.dumps(evidence))
 finally:
+    if probe:
+        probe.shutdown()
+        probe.server_close()
+        index.write_bytes(original)
     server.terminate()
     server.wait(timeout=5)
