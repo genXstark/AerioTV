@@ -1,7 +1,13 @@
 name: iPhone simulator playback
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      clock_only:
+        description: Measure the generated source clock on the native iPhone player
+        type: boolean
+        default: false
 concurrency:
-  group: wolves-review-provider-slots
+  group: ${{ inputs.clock_only && 'wolves-native-clock' || 'wolves-review-provider-slots' }}
   cancel-in-progress: false
 permissions:
   contents: read
@@ -22,7 +28,13 @@ jobs:
           xcodebuild -version
           pod install
           xcodebuild -quiet -workspace Aerio.xcworkspace -scheme Aerio_iOS -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/aerio" 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO build
+      - name: Measure the native source clock and interruption
+        if: ${{ inputs.clock_only }}
+        run: |
+          command -v ffmpeg || brew install ffmpeg
+          python3 Scripts/simulator_playback_qa.py --clock-only
       - name: Measure native playback
+        if: ${{ !inputs.clock_only }}
         env:
           QA_CASES: ${{ secrets.QA_CASES }}
         run: python3 Scripts/simulator_playback_qa.py
