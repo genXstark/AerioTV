@@ -34,7 +34,6 @@ try:
         groups=json.loads(subprocess.check_output(['xcrun','simctl','list','devices','available','-j']))['devices']
         udid=next(d['udid'] for rt,group in reversed(list(groups.items())) if 'iOS' in rt for d in group if 'iPhone' in d['name'])
         run('xcrun','simctl','bootstatus',udid,'-b',timeout=680,stdout=subprocess.DEVNULL)
-        run('xcrun','simctl','openurl',udid,url,timeout=80)
         destination='platform=iOS Simulator,id='+udid
     with tempfile.TemporaryDirectory() as work:
         root=Path(work)
