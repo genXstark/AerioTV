@@ -26,7 +26,7 @@ jobs:
         run: |
           set -eu
           "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/web-qa.enc -out "$RUNNER_TEMP/qa-site.zip" -pass env:QA_SITE_KEY
-          echo "4256138796d8d60aaf00cc6628ac269f486323a43c59a15627b04ae939ef40b9  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
+          echo "58f544bc1759a4b0d6c32f8c2da0f08a5e85d8b24f23b572633e0a3ef4e526ef  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
           python3 - <<'PY'
           import os, zipfile
           from pathlib import Path

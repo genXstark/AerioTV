@@ -11,6 +11,7 @@
   }
   let stage='install';
   try{
+    if(report.platform==='iphone')await fetch('/qa/recorder-ready');
     const manifest=await (await fetch($('link[rel="manifest"]').href)).json();
     $('#install').click();
     if(!$('#instructions').open||manifest.display!=='standalone')throw Error();

@@ -24,6 +24,7 @@ out.mkdir(exist_ok=True)
 results = {}
 pictures = set()
 loaded = threading.Event()
+recorder_ready = threading.Event()
 client = 'Safari'
 started = time.monotonic()
 clock = ClockSignal(Path(os.environ['RUNNER_TEMP'])/'clock-media') if '--clock' in sys.argv else None
@@ -59,7 +60,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url=urlsplit(self.path)
         path=url.path.strip('/')
-        if clock and path in ('qa/time','qa/held'):
+        if path=='qa/recorder-ready':
+            recorder_ready.wait(90)
+            self.send(b'ok','text/plain')
+        elif clock and path in ('qa/time','qa/held'):
             self.send(str(time.time_ns()//1_000_000 if path=='qa/time' else clock.held).encode(),'text/plain')
         elif clock and path=='clock.m3u':
             self.send(b'#EXTM3U\n#EXTINF:-1,Local latency signal\n/clock-media/clock.m3u8\n','text/plain')
@@ -174,24 +178,33 @@ else:
         subprocess.run(sim+['terminate',udid,'local.qa.webpreview'],check=False,stderr=subprocess.DEVNULL)
         subprocess.run(sim+['launch',udid,'local.qa.webpreview'],check=True,env=dict(os.environ,SIMCTL_CHILD_FIXTURE_URL=url))
 rec=None
+if platform=='iphone' and not clock:
+    help_text=subprocess.run(sim+['help','io'],capture_output=True,text=True)
+    arguments=['--codec=h264']
+    if 'fmp4' in help_text.stdout+help_text.stderr:
+        arguments.append('--type=fmp4')
+    rec=subprocess.Popen(sim+['io',udid,'recordVideo',*arguments,str(out/'iphone-demo.mp4')],start_new_session=True)
+    time.sleep(2)
+    recorder_ready.set()
 limit=time.monotonic()+(210 if provider else 130)
 while platform not in results and time.monotonic()<limit:
     if platform in pictures:
         pictures.remove(platform)
         if platform=='iphone':
             subprocess.run(sim+['io',udid,'screenshot',str(out/'iphone.png')],check=True)
-            rec=subprocess.Popen(sim+['io',udid,'recordVideo','--codec=h264',str(out/'iphone-demo.mp4')])
         else:
             subprocess.run(['/usr/sbin/screencapture','-x',str(out/'mac.png')],check=False)
     time.sleep(.25)
-if rec:
-    rec.send_signal(signal.SIGINT)
-    rec.wait(timeout=20)
 result=results.get(platform,dict(platform=platform,failed_stage='no result from Safari'))
 result['client']=client
 if provider: result['provider']=provider
 print(json.dumps(result),flush=True)
 (out/(platform+(f'-provider-{provider}' if provider else '-clock' if clock else '')+'.json')).write_text(json.dumps(result,indent=2))
+if rec and rec.poll() is None:
+    os.killpg(rec.pid,signal.SIGINT)
+    try: rec.wait(timeout=55)
+    except subprocess.TimeoutExpired:
+        os.killpg(rec.pid,signal.SIGTERM)
 server.shutdown()
 if clock: clock.close()
 sys.exit(int('failed_stage' in result))
