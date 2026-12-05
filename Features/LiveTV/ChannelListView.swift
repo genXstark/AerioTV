@@ -1287,8 +1287,16 @@ struct ChannelListView: View {
                     Button {
                         debugLog("[DRAWER] open: header button")
                         phoneDrawerOpen = true
-                    } label: { phoneCircle("sidebar.leading") }
-                        .accessibilityLabel("Channel Groups")
+                    } label: {
+                        Label("Channel categories", systemImage: "sidebar.leading")
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                            .padding(.horizontal, 8)
+                            .frame(minHeight: 38)
+                            .background(Capsule().fill(Color.elevatedBackground))
+                    }
+                    .tint(Color.accentPrimary)
+                    .accessibilityLabel("Channel categories")
                 }
                 Text(Self.groupTitle(selectedGroup))
                     .scaledFont(.labelMedium)

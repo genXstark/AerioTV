@@ -491,10 +491,14 @@ final class VODStore: ObservableObject {
             for kind in [VODItemType.movie, .series] {
                 let group = items.filter { $0.type == kind }
                 _ = await catalog.writePage(group, playlistKey: key, kind: kind, generation: 1)
+                let names = await catalog.distinctCategories(playlistKey: key, kind: kind)
+                let categories = names.map { VODCategory(id: $0, name: $0) }
                 if kind == .movie {
+                    movieCategories = categories
                     hasLoadedMovies = true
                     publishMovieCount(group.count, "layout test")
                 } else {
+                    seriesCategories = categories
                     hasLoadedSeries = true
                     publishSeriesCount(group.count, "layout test")
                 }

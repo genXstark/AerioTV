@@ -37,9 +37,19 @@ items = []
 for kind in ['movie','series']:
     for film in films:
         label = film['name'] + (' Studio' if kind == 'series' else '')
-        items.append(dict(id=kind + str(film['id']),name=label,posterURL=origin+'/'+film['slug']+'.webp',
-                          rating='8',releaseYear=str(film['year']),type={kind:{}},
-                          serverID='141340AB-C9AE-40A2-9827-0388A0A0BC03'))
+        server_id = '141340AB-C9AE-40A2-9827-0388A0A0BC03'
+        item_id = kind + str(film['id'])
+        poster = origin + '/' + film['slug'] + '.webp'
+        name = 'Science Fiction' if film['slug'] in ('charge', 'tears-of-steel') else 'Animation'
+        detail = dict(id=item_id, name=label, posterURL=poster, rating='8', plot='', genre='',
+                      releaseDate=str(film['year']), cast='', director='', categoryID=name, categoryName=name,
+                      serverID=server_id, tmdbID='', youtubeTrailer='', country='')
+        if kind == 'movie':
+            detail.update(duration='', imdbID='', containerExtension='mp4', dispatcharrUUID='')
+        else:
+            detail.update(seasons=[], episodeCount=0)
+        items.append(dict(id=item_id, name=label, posterURL=poster, rating='8', releaseYear=str(film['year']),
+                          type={kind:{}}, serverID=server_id, **{kind:detail}))
 
 def locate(file):
     image = cv2.imread(str(file),cv2.IMREAD_GRAYSCALE)
@@ -83,4 +93,32 @@ for screen in ['movies','series']:
     (proof/'geometry.json').write_text(json.dumps(report,indent=2))
     print(screen,found,flush=True)
     assert len(found)>=2 and found[0][2]<.39,'Expected two real posters and first row above 39% of the screen'
+    title = 'Movie categories' if screen == 'movies' else 'Series categories'
+    def tap(flag, value):
+        subprocess.run(['axe', 'tap', flag, value, '--udid', udid], check=True, timeout=45)
+        time.sleep(.7)
+    tap('--id', 'vod-categories')
+    tree = subprocess.check_output(['axe', 'describe-ui', '--udid', udid], text=True, timeout=45)
+    assert title in tree and 'Science Fiction' in tree and 'Animation' in tree, 'Provider groups missing from category picker'
+    sim('io', udid, 'screenshot', str(proof/(screen+'-categories.png')), stderr=subprocess.DEVNULL)
+    tap('--label', 'Science Fiction')
+    narrowed = proof/(screen+'-filtered.png')
+    until = time.monotonic()+28
+    while time.monotonic()<until:
+        sim('io', udid, 'screenshot', str(narrowed), stderr=subprocess.DEVNULL)
+        selected = {row[0] for row in locate(narrowed)}
+        if selected == {'Charge','Tears of Steel'}: break
+        time.sleep(.5)
+    assert selected == {'Charge','Tears of Steel'}, selected
+    tap('--id', 'vod-categories')
+    tap('--label', 'All titles')
+    until = time.monotonic()+24
+    while time.monotonic()<until:
+        sim('io', udid, 'screenshot', str(file), stderr=subprocess.DEVNULL)
+        restored = locate(file)
+        if len(restored) >= 5: break
+        time.sleep(.5)
+    assert len(restored)>=5, 'Clearing the filter did not restore the library'
+    report.setdefault('categories', {})[screen] = dict(label=title, choices=2, filtered=sorted(selected), restored=len(restored))
+    (proof/'geometry.json').write_text(json.dumps(report,indent=2))
 server.shutdown()

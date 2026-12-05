@@ -1516,7 +1516,7 @@ struct MoviesView: View {
                         PhoneDeckCard(id: "wl-" + page.id) { AnyView(phoneHero(page, inWatchlistDeck: true)) }
                     }),
                 ],
-                headerTitle: isSearching ? "Results" : "All \(kindTitle)",
+                headerTitle: isSearching ? "Results" : (selectedGenre ?? "All \(kindTitle)"),
                 headerCount: gridCount,
                 headerIsUpdating: !isSearching && isUpdatingLibrary,
                 search: PhoneSearch(isActive: $showSearchField, text: $searchText,
@@ -1530,6 +1530,7 @@ struct MoviesView: View {
                     })
                 },
                 onFilter: { showManageGroups = true },
+                categoryTitle: kind == .series ? "Series categories" : "Movie categories",
                 pills: genrePills,
                 selectedPill: $selectedGenre,
                 itemCount: gridCount,

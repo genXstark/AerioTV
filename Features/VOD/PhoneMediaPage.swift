@@ -65,6 +65,7 @@ struct PhoneMediaPage: View {
     var searchExtras: [PhoneRow] = []
     let sortMenu: () -> AnyView
     var onFilter: (() -> Void)? = nil
+    var categoryTitle: String? = nil
     var pills: [String] = []
     var selectedPill: Binding<String?> = .constant(nil)
     /// The library grid, addressed by INDEX rather than handed an array of
@@ -97,6 +98,8 @@ struct PhoneMediaPage: View {
         let tabBarTracker = TabBarScrollTracker()
     }
     @State private var box = ScrollBox()
+    @State private var categoriesPresented = false
+    @State private var categorySearch = ""
     @State private var scrollTick = 0
     @State private var railMounted = false
     @State private var tabBarHidden = false
@@ -143,7 +146,10 @@ struct PhoneMediaPage: View {
                                 if isSearching {
                                     ForEach(searchExtras) { row in row.view().aerioClipsAtVerticalBar() }
                                 }
-                                if !isSearching, !pills.isEmpty {
+                                if !isSearching, let categoryTitle {
+                                    categoryButton(categoryTitle)
+                                        .aerioClipsAtVerticalBar()
+                                } else if !isSearching, !pills.isEmpty {
                                     pillRow
                                         .aerioClipsAtVerticalBar()
                                 }
@@ -413,6 +419,63 @@ struct PhoneMediaPage: View {
         .padding(.horizontal, 14)
         .frame(minHeight: 40)
         .background(Capsule().fill(Color.elevatedBackground))
+    }
+
+    private func categoryButton(_ title: String) -> some View {
+        Button {
+            categorySearch = ""
+            categoriesPresented = true
+        } label: {
+            HStack(spacing: 6) {
+                Text(title)
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.semibold))
+            }
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 12)
+            .frame(minHeight: 40)
+            .background(Capsule().fill(Color.elevatedBackground))
+        }
+        .tint(Color.accentPrimary)
+        .accessibilityIdentifier("vod-categories")
+        .padding(.horizontal, 16)
+        .sheet(isPresented: $categoriesPresented) {
+            NavigationStack {
+                List {
+                    if categorySearch.isEmpty {
+                        categoryOption(nil, name: "All titles")
+                    }
+                    ForEach(pills.filter { categorySearch.isEmpty || $0.localizedCaseInsensitiveContains(categorySearch) }, id: \.self) { group in
+                        categoryOption(group, name: group)
+                    }
+                }
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .searchable(text: $categorySearch, prompt: "Find a category")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") { categoriesPresented = false }
+                    }
+                }
+            }
+        }
+    }
+
+    private func categoryOption(_ value: String?, name: String) -> some View {
+        Button {
+            selectedPill.wrappedValue = value
+            categoriesPresented = false
+        } label: {
+            HStack {
+                Text(name)
+                Spacer()
+                if selectedPill.wrappedValue == value {
+                    Image(systemName: "checkmark").accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(selectedPill.wrappedValue == value ? .isSelected : [])
     }
 
     private var pillRow: some View {

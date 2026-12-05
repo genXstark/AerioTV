@@ -38,6 +38,13 @@ jobs:
           xcodebuild -quiet -workspace Aerio.xcworkspace -scheme WolvesTV-iOS -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/aerio" 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO build
       - name: Measure posters on both native catalogue screens
         run: |
+          tools_dir="$RUNNER_TEMP/axe"
+          mkdir -p "$tools_dir"
+          curl -fsSL https://github.com/cameroncooke/AXe/releases/download/v2.2.0/AXe-macOS-v2.2.0-universal.tar.gz -o "$tools_dir/axe.tgz"
+          echo "456772eeec29cc3a4bcdf7f8fa46dfea39aa5e21350feea027e7e7c2f1c76922  $tools_dir/axe.tgz" | shasum -a 256 -c -
+          tar -xf "$tools_dir/axe.tgz" -C "$tools_dir"
+          export PATH="$(dirname "$(find "$tools_dir" -type f -name axe -print -quit)"):$PATH"
+          axe --version
           python3 -m venv "$RUNNER_TEMP/image-check"
           "$RUNNER_TEMP/image-check/bin/pip" -q install opencv-python-headless
           WOLVES_TEST_POSTERS="$PWD/Scripts/Fixtures/catalogue" "$RUNNER_TEMP/image-check/bin/python" Scripts/catalogue_layout_qa.py
