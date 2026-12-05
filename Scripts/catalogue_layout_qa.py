@@ -119,20 +119,27 @@ for screen in ['movies','series']:
     narrowed = proof/(screen+'-filtered.png')
     until = time.monotonic()+28
     while time.monotonic()<until:
-        sim('io', udid, 'screenshot', str(narrowed), stderr=subprocess.DEVNULL)
-        selected = {row[0] for row in locate(narrowed)}
+        tree = subprocess.check_output(['axe','describe-ui','--udid',udid],text=True,timeout=25)
+        selected = {film['name'] for film in films if film['name'] in tree}
         if selected == {'Charge','Tears of Steel'}: break
         time.sleep(.5)
+    (proof/(screen+'-filtered-accessibility.json')).write_text(tree)
     assert selected == {'Charge','Tears of Steel'}, selected
+    sim('io', udid, 'screenshot', str(narrowed), stderr=subprocess.DEVNULL)
+    # Negative template matching can mistake the dark screen for a dark poster.
+    # The accessibility tree gives the actual visible titles. Independently verify their artwork.
+    matched = {name for name,score,_ in locate(narrowed) if score>.76}
+    assert selected.issubset(matched), matched
     tap('--id', 'vod-categories')
     tap('--label', 'All titles')
     until = time.monotonic()+24
     while time.monotonic()<until:
         sim('io', udid, 'screenshot', str(file), stderr=subprocess.DEVNULL)
         restored = locate(file)
-        if len(restored) >= 5: break
+        tree = subprocess.check_output(['axe','describe-ui','--udid',udid],text=True,timeout=25)
+        if len(restored)>=5 and all(film['name'] in tree for film in films): break
         time.sleep(.5)
-    assert len(restored)>=5, 'Clearing the filter did not restore the library'
+    assert len(restored)>=5 and all(film['name'] in tree for film in films), 'Clearing the filter did not restore the library'
     report.setdefault('categories', {})[screen] = dict(label=title, choices=2, filtered=sorted(selected), restored=len(restored))
     (proof/'geometry.json').write_text(json.dumps(report,indent=2))
 env=dict(os.environ, SIMCTL_CHILD_PLAYER_QA_CATALOGUE='live', SIMCTL_CHILD_PLAYER_QA_PLAYLIST=origin+'/groups.m3u')
