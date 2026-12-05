@@ -96,8 +96,12 @@ def playback(index, case, folder):
     advanced = longest = 0.0
     stats={"samples":0,"changes":0,"first_changed_ms":None,"centre_changes":0,"multi_region_changes":0}
     stop=Event()
-    movie = Path(os.environ["RUNNER_TEMP"]) / "native-demo/native-motion.mp4"
     record_demo = preview and index == 0
+    record_provider = index > 0
+    window_seconds = 50 if record_provider else 35
+    movie = (Path(os.environ["RUNNER_TEMP"]) / "native-demo/native-motion.mp4"
+             if record_demo else folder / "provider-display.mp4")
+    recorded = {"samples": 0, "changes": 0, "moving_quarters": 0}
     def observe_recording():
         while first is None:
             if stop.wait(.1): return
@@ -115,10 +119,13 @@ def playback(index, case, folder):
         pixels = subprocess.check_output(args,timeout=70)
         frames = [pixels[n:n+256] for n in range(0,len(pixels)-255,256)]
         changed = [i for i in range(1,len(frames)) if sum(abs(x-y)>=8 for x,y in zip(frames[i-1],frames[i]))>=20]
-        stats["samples"],stats["changes"] = len(frames),len(changed)
-        if changed:
-            stats["first_changed_ms"] = round(1000*(recording_start-start+changed[0]*.5))
-        if len(frames) >= 4:
+        recorded.update(samples=len(frames), changes=len(changed),
+                        moving_quarters=len({min(3, 4*i//len(frames)) for i in changed}))
+        if record_demo:
+            stats["samples"],stats["changes"] = len(frames),len(changed)
+            if changed:
+                stats["first_changed_ms"] = round(1000*(recording_start-start+changed[0]*.5))
+        if record_demo and len(frames) >= 4:
             subprocess.run(["ffmpeg","-v","error","-y","-ss",str(min(4,len(frames)*.25)),"-i",str(movie),
                             "-frames:v","1",str(movie.with_name("synthetic-playback.jpg"))],check=True,timeout=30)
     def observe_picture():
@@ -147,10 +154,13 @@ def playback(index, case, folder):
             stats["samples"]+=1
     observer=Thread(target=observe_recording if record_demo else observe_picture,daemon=True)
     observer.start()
+    recorder = Thread(target=observe_recording,daemon=True) if record_provider else None
+    if recorder is not None:
+        recorder.start()
     try:
         while True:
             now=time.monotonic()
-            if now-(first or start)>=(35 if first else 50): break
+            if now-(first or start)>=(window_seconds if first else 50): break
             try:
                 pos=float(position_file.read_text())
             except (OSError,ValueError):
@@ -166,6 +176,9 @@ def playback(index, case, folder):
         if last: longest=max(longest,time.monotonic()-last)
     finally:
         stop.set()
+        if recorder is not None:
+            recorder.join(145)
+            movie.unlink(missing_ok=True)
         observer.join(145 if record_demo else 10)
         sim("terminate",udid,bundle,quiet=True)
     samples,changes=stats["samples"],stats["changes"]
@@ -173,8 +186,15 @@ def playback(index, case, folder):
                           media_seconds=round(advanced,2), max_observed_clock_gap_s=round(longest,2),
                           first_confirmed_picture_change_ms=stats["first_changed_ms"],
                           picture_samples=samples, changed_pictures=changes,
-                          centre_changes=stats["centre_changes"], multi_region_changes=stats["multi_region_changes"])), flush=True)
-    return advanced >= 30 and changes >= 2 and longest < 3
+                          centre_changes=stats["centre_changes"], multi_region_changes=stats["multi_region_changes"],
+                          media_kind=("live" if case["live"] else "on demand"),
+                          recorded_samples=recorded["samples"], recorded_changes=recorded["changes"],
+                          moving_quarters=recorded["moving_quarters"])), flush=True)
+    # Independently require moving pixels across multiple parts of a 30-second screen recording.
+    # A still screenshot or advancing audio clock cannot satisfy the provider check.
+    screen_moved = (recorded["samples"] >= 60 and recorded["changes"] >= 2 and recorded["moving_quarters"] >= 2
+                    if record_provider else changes >= 2)
+    return advanced >= window_seconds - 5 and screen_moved and longest < 3
 
 
 def reference_picture(index, case):
