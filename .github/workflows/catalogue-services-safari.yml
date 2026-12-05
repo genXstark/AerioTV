@@ -1,6 +1,11 @@
 name: Wolves TV Safari service retest
 on:
   workflow_dispatch:
+    inputs:
+      original_accounts:
+        description: Test the original Omega and Racoon accounts
+        type: boolean
+        default: false
   push:
     branches: [qa/catalogue-layout]
     paths: ['.github/workflows/catalogue-services-safari.yml', 'Scripts/safari_provider.js', 'Scripts/Fixtures/catalogue-web.enc']
@@ -28,32 +33,40 @@ jobs:
           mkdir -p "$RUNNER_TEMP/qa-site"
           unzip -q "$RUNNER_TEMP/site.zip" -d "$RUNNER_TEMP/qa-site"
           command -v ffmpeg || brew install ffmpeg
-      - name: Test Omega in Mac Safari
+      - name: Test ${{ inputs.original_accounts && 'Omega' || 'TREX' }} in Mac Safari
         env:
-          QA_CASES: ${{ secrets.QA_CASES }}
-          QA_PROVIDER: '1'
+          QA_CASES: ${{ inputs.original_accounts && secrets.QA_CASES || '' }}
+          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
+          QA_TRIAL_FIXTURE: ${{ secrets.QA_TRIAL_FIXTURE }}
+          QA_PROVIDER: ${{ inputs.original_accounts && '1' || '3' }}
         run: python3 Scripts/apple_web_qa.py mac
-      - name: Test Racoon in Mac Safari
+      - name: Test ${{ inputs.original_accounts && 'Racoon' || 'DINO' }} in Mac Safari
         if: ${{ !cancelled() }}
         env:
-          QA_CASES: ${{ secrets.QA_CASES }}
-          QA_PROVIDER: '2'
+          QA_CASES: ${{ inputs.original_accounts && secrets.QA_CASES || '' }}
+          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
+          QA_TRIAL_FIXTURE: ${{ secrets.QA_TRIAL_FIXTURE }}
+          QA_PROVIDER: ${{ inputs.original_accounts && '2' || '4' }}
         run: python3 Scripts/apple_web_qa.py mac
       - name: Boot the iPhone simulator
         id: simulator
         if: ${{ !cancelled() }}
         run: python3 Scripts/boot_web_simulator.py
-      - name: Test Omega in iPhone Safari
+      - name: Test ${{ inputs.original_accounts && 'Omega' || 'TREX' }} in iPhone Safari
         if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
         env:
-          QA_CASES: ${{ secrets.QA_CASES }}
-          QA_PROVIDER: '1'
+          QA_CASES: ${{ inputs.original_accounts && secrets.QA_CASES || '' }}
+          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
+          QA_TRIAL_FIXTURE: ${{ secrets.QA_TRIAL_FIXTURE }}
+          QA_PROVIDER: ${{ inputs.original_accounts && '1' || '3' }}
         run: python3 Scripts/apple_web_qa.py iphone
-      - name: Test Racoon in iPhone Safari
+      - name: Test ${{ inputs.original_accounts && 'Racoon' || 'DINO' }} in iPhone Safari
         if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
         env:
-          QA_CASES: ${{ secrets.QA_CASES }}
-          QA_PROVIDER: '2'
+          QA_CASES: ${{ inputs.original_accounts && secrets.QA_CASES || '' }}
+          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
+          QA_TRIAL_FIXTURE: ${{ secrets.QA_TRIAL_FIXTURE }}
+          QA_PROVIDER: ${{ inputs.original_accounts && '2' || '4' }}
         run: python3 Scripts/apple_web_qa.py iphone
       - uses: actions/upload-artifact@v4
         if: always()

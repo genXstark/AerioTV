@@ -54,27 +54,33 @@ def viewer_slot_free():
 
 
 if provider:
-    host=('omegatv.live','racteam.cc')[provider-1]
-    cases=json.loads(os.environ.pop('QA_CASES'))
-    for case in cases:
-        parts=urlsplit(case['url'])
-        if case['live'] and parts.hostname==host:
-            _,user,password,channel=parts.path.strip('/').split('/')
-            access=dict(base=parts.scheme+'://'+parts.netloc,user=unquote(user),
-                password=unquote(password),channel=channel.split('.')[0])
-            break
-    if access is None: raise SystemExit('The selected service has no authorized live fixture')
+    if provider in (3,4):
+        from qa_trial_profiles import read_profiles, playback_cases
+        access=read_profiles()[{3:'TREX',4:'DINO'}[provider]]
+        host=urlsplit(access['base']).hostname
+        cases=playback_cases(access)
+        movie_id,episode_id=access['movie_id'],access['episode_id']
+    else:
+        host=('omegatv.live','racteam.cc')[provider-1]
+        cases=json.loads(os.environ.pop('QA_CASES'))
+        for case in cases:
+            parts=urlsplit(case['url'])
+            if case['live'] and parts.hostname==host:
+                _,user,password,channel=parts.path.strip('/').split('/')
+                access=dict(base=parts.scheme+'://'+parts.netloc,user=unquote(user),
+                    password=unquote(password),channel=channel.split('.')[0])
+                break
+        if access is None: raise SystemExit('The selected service has no authorized live fixture')
+        title, series, movie_id, series_id, episode_id = [
+            ('Violent Night 2', 'The New Adventures of Lucky Luke', '616094', '22623', '616121'),
+            ('Diary of a Wimpy Kid', 'Tulsa King', '362047', '181', '94034')
+        ][provider-1]
+        access.update(movie=title,series=series,movie_id=movie_id,series_id=series_id,episode_id=episode_id)
     query=urlencode({'username':access['user'],'password':access['password']})
     for attempt in range(30):
-        if viewer_slot_free():
-            break
+        if viewer_slot_free(): break
         time.sleep(8)
     else: raise SystemExit('The selected service has no free viewer slot')
-    title, series, movie_id, series_id, episode_id = [
-        ('Violent Night 2', 'The New Adventures of Lucky Luke', '616094', '22623', '616121'),
-        ('Diary of a Wimpy Kid', 'Tulsa King', '362047', '181', '94034')
-    ][provider-1]
-    access.update(movie=title,series=series,movie_id=movie_id,series_id=series_id,episode_id=episode_id)
     selected={('live',access['channel']):'live',('movie',movie_id):'movie',('series',episode_id):'episode'}
     for case in cases:
         parts=urlsplit(case['url'])
