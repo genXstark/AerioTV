@@ -7651,6 +7651,15 @@ private struct PhoneGroupDrawerRow: View {
             .accessibilityLabel(isDefault ? "Clear default group" : "Set as default group")
         }
         .frame(minHeight: PhoneDrawerMetrics.rowMinHeight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(ChannelListView.groupTitle(token)))
+        .accessibilityIdentifier("channel-category-\(token)")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAction { onSelect() }
+        .accessibilityAction(named: Text(isDefault ? "Clear default group" : "Set as default group")) {
+            onSetDefault()
+        }
     }
 }
 #endif
