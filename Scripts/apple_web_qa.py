@@ -133,6 +133,14 @@ class Handler(PlayerHandler):
                 self.reply_media(data,'video/mp2t')
             else:
                 clock_delivery['manifests']+=1
+                count = data.count(b'#EXTINF:')
+                sequence = re.search(rb'#EXT-X-MEDIA-SEQUENCE:(\d+)', data)
+                clock_delivery.setdefault('first_window_segments', count)
+                clock_delivery['last_window_segments'] = count
+                if sequence:
+                    number = int(sequence[1])
+                    clock_delivery.setdefault('first_sequence', number)
+                    clock_delivery['last_sequence'] = number
                 self.send(data,'application/vnd.apple.mpegurl')
         elif path=='player_api.php':
             action=parse_qs(url.query).get('action',[''])[0]
@@ -284,7 +292,9 @@ while platform not in results and time.monotonic()<limit:
     time.sleep(.25)
 result=results.get(platform,dict(platform=platform,failed_stage='no result from Safari'))
 result['client']=client
-if clock: result['clock_transport']=clock_delivery
+if clock:
+    clock_delivery['encoder_running'] = clock.proc.poll() is None
+    result['clock_transport'] = clock_delivery
 if provider:
     result['provider']=provider
     with relay_metric_lock:

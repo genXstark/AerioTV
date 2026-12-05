@@ -51,7 +51,7 @@
     const med=delays[Math.floor(delays.length/2)];
     Object.assign(result,{advancing_samples:total,baseline_samples:delays.length,clock_sync_rtt_ms:rtt,visible:!document.hidden,
       video_width:video.videoWidth,media_seconds:video.currentTime,media_error:video.error?.code||0,
-      paused:video.paused,player_status:$('#status').textContent,
+      paused:video.paused,ready_state:video.readyState,playback_engine:typeof engine!=='undefined' && engine?'hls.js':'media element',player_status:$('#status').textContent,
       median_source_to_sample_ms:Math.round(med),max_observed_advance_gap_after_interruption_ms:duringGap,
       held_segment_requests:Number(await (await fetch('/qa/held')).text())});
     if(delays.length<20||!result.held_segment_requests||result.first_post_outage_source_frame_ms===undefined)result.failed_stage='insufficient clock or recovery evidence';
