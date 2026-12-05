@@ -99,21 +99,14 @@ struct OnDemandView: View {
                     #endif
                 }
 
-                if segment == 0 {
-                    MoviesView(
-                        vodStore: vodStore,
-                        isPlaying: $isPlaying,
-                        isDetailPushed: $isDetailPushed,
-                        popRequested: $popRequested
-                    )
-                } else {
-                    TVShowsView(
-                        vodStore: vodStore,
-                        isPlaying: $isPlaying,
-                        isDetailPushed: $isDetailPushed,
-                        popRequested: $popRequested
-                    )
-                }
+                MoviesView(
+                    vodStore: vodStore,
+                    isPlaying: $isPlaying,
+                    isDetailPushed: $isDetailPushed,
+                    popRequested: $popRequested,
+                    kind: segment == 0 ? .movie : .series
+                )
+                .id(segment)
             }
         }
         // Tab-bar visibility is owned inside the NavigationStack now (the

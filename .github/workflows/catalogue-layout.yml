@@ -36,6 +36,21 @@ jobs:
           set -eu
           pod install
           xcodebuild -quiet -workspace Aerio.xcworkspace -scheme WolvesTV-iOS -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/aerio" 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO build
+      - name: Package the compiled iPhone simulator build
+        env:
+          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
+        run: |
+          set -eu
+          bundle="$(find "$RUNNER_TEMP/aerio/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)"
+          mkdir -p "$RUNNER_TEMP/native-package"
+          ditto "$bundle" "$RUNNER_TEMP/native-package/Wolves TV.app"
+          ditto -c -k "$RUNNER_TEMP/native-package" "$RUNNER_TEMP/WolvesTV-iOS-Simulator.zip"
+          "$(brew --prefix openssl@3)/bin/openssl" enc -aes-256-cbc -pbkdf2 -iter 100000 -in "$RUNNER_TEMP/WolvesTV-iOS-Simulator.zip" -out "$RUNNER_TEMP/catalogue-simulator.enc" -pass env:QA_SITE_KEY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-simulator-package
+          path: ${{ runner.temp }}/catalogue-simulator.enc
+          retention-days: 2
       - name: Measure posters on both native catalogue screens
         run: |
           tools_dir="$RUNNER_TEMP/axe"
@@ -54,16 +69,6 @@ jobs:
           name: iphone-catalogue-layout
           path: ${{ runner.temp }}/catalogue-proof/
           retention-days: 4
-      - name: Package the checked simulator build
-        env:
-          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
-        run: |
-          set -eu
-          bundle="$(find "$RUNNER_TEMP/aerio/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)"
-          mkdir -p "$RUNNER_TEMP/native-package"
-          ditto "$bundle" "$RUNNER_TEMP/native-package/Wolves TV.app"
-          ditto -c -k "$RUNNER_TEMP/native-package" "$RUNNER_TEMP/WolvesTV-iOS-Simulator.zip"
-          "$(brew --prefix openssl@3)/bin/openssl" enc -aes-256-cbc -pbkdf2 -iter 100000 -in "$RUNNER_TEMP/WolvesTV-iOS-Simulator.zip" -out "$RUNNER_TEMP/catalogue-simulator.enc" -pass env:QA_SITE_KEY
       - uses: actions/upload-artifact@v4
         with:
           name: checked-simulator-package
