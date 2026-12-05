@@ -2,6 +2,7 @@
 import json
 import os
 import plistlib
+from recorded_picture import FILTER as PICTURE_FILTER, measure as measure_recorded_picture
 import subprocess
 import time
 from pathlib import Path
@@ -105,7 +106,6 @@ def playback(index, case, folder):
     def observe_recording():
         while first is None:
             if stop.wait(.1): return
-        recording_start = time.monotonic()
         recorder = subprocess.Popen(["xcrun","simctl","io",udid,"recordVideo","--codec=h264",str(movie)],
                                     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         try:
@@ -113,20 +113,12 @@ def playback(index, case, folder):
         finally:
             if recorder.poll() is None: recorder.send_signal(signal.SIGINT)
             recorder.wait(timeout=35)
-        # Decode the simulator display at half-second intervals. Skip player chrome and status bar.
-        args = ["ffmpeg","-v","error","-threads","2","-i",str(movie),"-an","-vf",
-                "fps=2,crop=iw*0.6:ih*0.08:iw*0.2:ih*0.46,scale=32:8","-pix_fmt","gray","-f","rawvideo","-"]
+        args = ["ffmpeg","-v","error","-threads","2","-i",str(movie),"-an","-vf",PICTURE_FILTER,
+                "-pix_fmt","gray","-f","rawvideo","-"]
         pixels = subprocess.check_output(args,timeout=70)
-        frames = [pixels[n:n+256] for n in range(0,len(pixels)-255,256)]
-        changed = [i for i in range(1,len(frames)) if sum(abs(x-y)>=8 for x,y in zip(frames[i-1],frames[i]))>=20]
-        recorded.update(samples=len(frames), changes=len(changed),
-                        moving_quarters=len({min(3, 4*i//len(frames)) for i in changed}))
-        if record_demo:
-            stats["samples"],stats["changes"] = len(frames),len(changed)
-            if changed:
-                stats["first_changed_ms"] = round(1000*(recording_start-start+changed[0]*.5))
-        if record_demo and len(frames) >= 4:
-            subprocess.run(["ffmpeg","-v","error","-y","-ss",str(min(4,len(frames)*.25)),"-i",str(movie),
+        recorded.update(measure_recorded_picture(pixels))
+        if record_demo and recorded["samples"] >= 4:
+            subprocess.run(["ffmpeg","-v","error","-y","-ss",str(min(4,recorded["samples"]*.25)),"-i",str(movie),
                             "-frames:v","1",str(movie.with_name("synthetic-playback.jpg"))],check=True,timeout=30)
     def observe_picture():
         picture=None
@@ -190,7 +182,7 @@ def playback(index, case, folder):
                           media_kind=("live" if case["live"] else "on demand"),
                           recorded_samples=recorded["samples"], recorded_changes=recorded["changes"],
                           moving_quarters=recorded["moving_quarters"])), flush=True)
-    # Independently require moving pixels across multiple parts of a 30-second screen recording.
+    # Independently require moving pixels across multiple quarters of the screen recording.
     # A still screenshot or advancing audio clock cannot satisfy the provider check.
     screen_moved = (recorded["samples"] >= 60 and recorded["changes"] >= 2 and recorded["moving_quarters"] >= 2
                     if record_provider else changes >= 2)

@@ -25,6 +25,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Verify recorded-picture measurements
+        run: python3 Scripts/test_recorded_picture.py
       - name: Prepare the Wolves TV simulator app
         env:
           QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
