@@ -256,6 +256,48 @@ final class AerioTVUITests: XCTestCase {
         app.terminate()
     }
 
+    func testSiriRemoteOpensBothPlaylistForms() throws {
+        let app = XCUIApplication()
+        let remote = XCUIRemote.shared
+        app.launch()
+
+        func button(_ title: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", title)).firstMatch
+        }
+
+        func choose(_ target: XCUIElement) throws {
+            XCTAssertTrue(target.waitForExistence(timeout: 12), app.debugDescription)
+            for direction: XCUIRemote.Button in [.down, .up] {
+                for _ in 0..<12 {
+                    if target.hasFocus {
+                        remote.press(.select)
+                        return
+                    }
+                    remote.press(direction)
+                    pause(0.16)
+                }
+            }
+            throw NSError(domain: "RemoteFocus", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "Could not focus " + target.label])
+        }
+
+        try choose(button("Connect a Server"))
+        for type in ["M3U Playlist", "Xtream Codes"] {
+            if !button(type).exists {
+                try choose(button("Other source types"))
+            }
+            try choose(button(type))
+            let field = app.textFields.firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 12), app.debugDescription)
+            remote.press(.menu)
+            XCTAssertTrue(button("Other source types").waitForExistence(timeout: 3) || button(type).exists,
+                          app.debugDescription)
+        }
+        remote.press(.menu)
+        XCTAssertTrue(button("Connect a Server").waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
     func testColdStartSelectMash() throws {
         let app = XCUIApplication()
         let remote = XCUIRemote.shared
