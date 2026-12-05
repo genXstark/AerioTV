@@ -24,7 +24,7 @@ jobs:
         run: |
           set -eu
           pod install
-          xcodebuild -quiet -workspace Aerio.xcworkspace -scheme Aerio_iOS -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/aerio" 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -quiet -workspace Aerio.xcworkspace -scheme WolvesTV-iOS -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/aerio" 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO build
       - name: Open the branded setup and play a generated film
         run: python3 Scripts/simulator_playback_qa.py --preview
       - name: Protect the simulator package and visual evidence
