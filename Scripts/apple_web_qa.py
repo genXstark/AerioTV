@@ -40,6 +40,19 @@ provider=int(os.environ.get('QA_PROVIDER','0'))
 access=None
 reference_urls={}
 token=secrets.token_urlsafe(32)
+
+
+def viewer_slot_free():
+    request=Request(access['base']+'/player_api.php?'+query+'&_='+str(time.time_ns()),
+                    headers={'Cache-Control':'no-cache','Pragma':'no-cache'})
+    try:
+        with urlopen(request,timeout=5) as response:
+            info=json.load(response)['user_info']
+        return info['status']=='Active' and int(info['active_cons'])==0
+    except (OSError,KeyError,ValueError):
+        return False
+
+
 if provider:
     host=('omegatv.live','racteam.cc')[provider-1]
     cases=json.loads(os.environ.pop('QA_CASES'))
@@ -52,13 +65,10 @@ if provider:
             break
     if access is None: raise SystemExit('The selected service has no authorized live fixture')
     query=urlencode({'username':access['user'],'password':access['password']})
-    for attempt in range(15):
-        request=Request(access['base']+'/player_api.php?'+query,headers={'Cache-Control':'no-cache'})
-        try:
-            with urlopen(request,timeout=8) as response: account=json.load(response)['user_info']
-            if account['status']=='Active' and int(account['active_cons'])==0: break
-        except (OSError,KeyError,ValueError): pass
-        time.sleep(4)
+    for attempt in range(30):
+        if viewer_slot_free():
+            break
+        time.sleep(8)
     else: raise SystemExit('The selected service has no free viewer slot')
     title, series, movie_id, series_id, episode_id = [
         ('Violent Night 2', 'The New Adventures of Lucky Luke', '616094', '22623', '616121'),
@@ -83,14 +93,8 @@ def source_control(kind):
     if not url:
         return {'status':'no matching fixture'}
     for _ in range(8):
-        try:
-            with urlopen(Request(access['base']+'/player_api.php?'+query,
-                                 headers={'Cache-Control':'no-cache'}),timeout=3) as response:
-                info=json.load(response)['user_info']
-            if info['status']=='Active' and int(info['active_cons'])==0:
-                break
-        except (OSError, KeyError, ValueError):
-            pass
+        if viewer_slot_free():
+            break
         time.sleep(2)
     else:
         return {'status':'slot occupied'}
