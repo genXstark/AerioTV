@@ -90,6 +90,7 @@
           metrics.buffered_ahead_s=+(video.buffered.end(n)-video.currentTime).toFixed(2);
       }
       metrics.final_player=engine?'hls.js':'Safari';
+      metrics.compatible_edition=Boolean(playingEntry?.compatibleEdition);
       metrics.original_route=video.currentSrc.endsWith('/original.mp4')?'MP4':video.currentSrc.endsWith('/provider.m3u8')?'provider HLS':null;
       if(firstPicture!==null)video.cancelVideoFrameCallback(firstPicture);
       video.pause();

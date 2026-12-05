@@ -1,4 +1,4 @@
-"""Exercise an ephemeral web build in actual Safari using generated media only."""
+"""Exercise an ephemeral web build in Safari using its selected test sources."""
 import base64
 import json
 import mimetypes
@@ -38,10 +38,12 @@ original_delivery = {}
 relay_metric_lock = threading.Lock()
 provider=int(os.environ.get('QA_PROVIDER','0'))
 access=None
+reference_urls={}
 token=secrets.token_urlsafe(32)
 if provider:
     host=('omegatv.live','racteam.cc')[provider-1]
-    for case in json.loads(os.environ.pop('QA_CASES')):
+    cases=json.loads(os.environ.pop('QA_CASES'))
+    for case in cases:
         parts=urlsplit(case['url'])
         if case['live'] and parts.hostname==host:
             _,user,password,channel=parts.path.strip('/').split('/')
@@ -63,6 +65,49 @@ if provider:
         ('Diary of a Wimpy Kid', 'Tulsa King', '362047', '181', '94034')
     ][provider-1]
     access.update(movie=title,series=series,movie_id=movie_id,series_id=series_id,episode_id=episode_id)
+    selected={('live',access['channel']):'live',('movie',movie_id):'movie',('series',episode_id):'episode'}
+    for case in cases:
+        parts=urlsplit(case['url'])
+        path=parts.path.strip('/').split('/')
+        if (parts.hostname!=host or len(path)!=4 or unquote(path[1])!=access['user']
+                or unquote(path[2])!=access['password']):
+            continue
+        kind=selected.get((path[0],path[3].split('.')[0]))
+        if kind:
+            reference_urls[kind]=parts._replace(path=parts.path.rsplit('.',1)[0]+'.m3u8').geturl() if kind=='live' else case['url']
+
+
+def source_control(kind):
+    """Decode six seconds independently after Safari releases its one viewer slot."""
+    url=reference_urls.get(kind)
+    if not url:
+        return {'status':'no matching fixture'}
+    for _ in range(8):
+        try:
+            with urlopen(Request(access['base']+'/player_api.php?'+query,
+                                 headers={'Cache-Control':'no-cache'}),timeout=3) as response:
+                info=json.load(response)['user_info']
+            if info['status']=='Active' and int(info['active_cons'])==0:
+                break
+        except (OSError, KeyError, ValueError):
+            pass
+        time.sleep(2)
+    else:
+        return {'status':'slot occupied'}
+    start=time.monotonic()
+    try:
+        probe=subprocess.run(['ffmpeg','-nostdin','-loglevel','error','-rw_timeout','7000000','-i',url,
+            '-map','0:v:0','-an','-t','6','-vf','fps=2,scale=32:18','-pix_fmt','gray','-f','rawvideo','pipe:1'],
+            stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20)
+        raw=probe.stdout
+        status='completed' if probe.returncode==0 else 'decoder error'
+    except subprocess.TimeoutExpired as error:
+        raw=error.stdout or b''
+        status='timeout'
+    size=32*18
+    frames=[raw[i:i+size] for i in range(0,len(raw)-size+1,size)]
+    return {'status':status,'frames':len(frames),'distinct_frames':len(set(frames)),
+            'elapsed_ms':round(1000*(time.monotonic()-start))}
 
 
 class Handler(PlayerHandler):
@@ -340,9 +385,13 @@ if capture_thread:
             str(out/(platform+'-sampled-walkthrough.mp4'))],check=True)
 if record_review and not any((out/name).is_file() for name in (platform+'-sampled-walkthrough.mp4',platform+'-safari.mp4')):
     result['failed_stage']='record the generated demo'
-(out/(platform+(f'-provider-{provider}' if provider else '-clock' if clock else '')+'.json')).write_text(json.dumps(result,indent=2))
 for key in list(server.media.streams):
     server.media.close(key)
 server.shutdown()
 if clock: clock.close()
+if provider:
+    failed={s['kind'] for s in result.get('samples',[]) if s.get('failed')}
+    result['failed_source_controls']={kind:source_control(kind) for kind in ('live','movie','episode') if kind in failed}
+    print('Independent playback controls:',json.dumps(result['failed_source_controls']),flush=True)
+(out/(platform+(f'-provider-{provider}' if provider else '-clock' if clock else '')+'.json')).write_text(json.dumps(result,indent=2))
 sys.exit(int('failed_stage' in result))
