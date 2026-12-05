@@ -1,0 +1,38 @@
+name: Wolves TV Apple TV remote
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  remote:
+    runs-on: macos-26
+    timeout-minutes: 55
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply Wolves TV display name and icon
+        env:
+          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
+        run: |
+          set -eu
+          "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/web-qa.enc -pass env:QA_SITE_KEY | python3 -c 'import io,os,sys,zipfile,pathlib; z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); pathlib.Path(os.environ["RUNNER_TEMP"],"wolvestv.png").write_bytes(z.read("site/icons/Icon-512.png"))'
+          python3 Scripts/prepare_native_preview.py . "$RUNNER_TEMP/wolvestv.png"
+      - name: Build Wolves TV for Apple TV
+        run: |
+          set -eu
+          pod install
+          xcodebuild -quiet -workspace Aerio.xcworkspace -scheme WolvesTV-tvOS -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO build
+      - name: Run the Siri Remote cold-start stability test
+        run: |
+          set -eu
+          device() {
+            xcrun simctl list -j devices available | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next((v["udid"] for runtime,values in d.items() if ".tvOS-" in runtime for v in values if "Apple TV" in v["name"]),""))'
+          }
+          id=$(device)
+          if [ -z "$id" ]; then xcodebuild -downloadPlatform tvOS; id=$(device); fi
+          test -n "$id"
+          xcrun simctl boot "$id" || true
+          xcrun simctl bootstatus "$id" -b
+          xcodebuild -quiet -workspace Aerio.xcworkspace -scheme WolvesTV-tvOS -destination "platform=tvOS Simulator,id=$id" -parallel-testing-enabled NO -only-testing:AerioTVUITests/AerioTVUITests/testColdStartSelectMash 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO test
