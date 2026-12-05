@@ -8,8 +8,10 @@ on:
       - 'App/AerioApp.swift'
       - 'Design/ThemeManager.swift'
       - 'Features/Home/HomeView.swift'
+      - 'Features/LiveTV/ChannelListView.swift'
       - 'Features/VOD/**'
       - 'Scripts/catalogue_layout_qa.py'
+      - 'Scripts/catalogue_pin_qa.py'
       - 'Scripts/Fixtures/catalogue/**'
 permissions:
   contents: read
@@ -51,7 +53,7 @@ jobs:
           name: candidate-simulator-package
           path: ${{ runner.temp }}/catalogue-simulator.enc
           retention-days: 2
-      - name: Measure posters on both native catalogue screens
+      - name: Test movie, series and channel categories on iPhone
         run: |
           tools_dir="$RUNNER_TEMP/axe"
           mkdir -p "$tools_dir"
