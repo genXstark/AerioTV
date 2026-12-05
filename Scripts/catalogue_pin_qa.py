@@ -132,6 +132,16 @@ with TemporaryDirectory() as tmp:
         wait_control(sports, choose)
         wait_control(all_channels, clear)
         wait_preference("")
+        # Repeat the two taps in one open drawer, as a viewer changing their mind would.
+        axe("tap", "--id", sports)
+        wait_control(sports, clear)
+        wait_preference("Sports")
+        axe("tap", "--id", sports)
+        wait_control(sports, choose)
+        wait_control(all_channels, clear)
+        wait_preference("")
+        record("set and cleared in the same drawer")
+        evidence["same_drawer"] = True
         evidence["passed"] = True
         save()
         with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as report:
