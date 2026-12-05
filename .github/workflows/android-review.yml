@@ -1,0 +1,76 @@
+name: Wolves TV Android review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/android-review.yml
+      - Scripts/Fixtures/android-review.enc
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Open the versioned review source
+        env:
+          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/wolves-source.zip"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/android-review.enc -out "$src" -pass env:QA_SITE_KEY
+          echo "a393c42f867807a4fb4c92afb52e29a41da2179427913f6baf724b097899e127  $src" | sha256sum -c -
+          unzip -q "$src" -d "$RUNNER_TEMP/wolves"
+          mv "$RUNNER_TEMP/wolves/core" "$RUNNER_TEMP/wolves/owntv-core-wolves"
+          chmod +x "$RUNNER_TEMP/wolves/android/gradlew" "$RUNNER_TEMP/wolves/owntv-core-wolves/gradlew"
+      - name: Build and test both Android TV variants
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/wolves/android"
+          ./gradlew --no-daemon --max-workers=2 --console=plain \
+            -Powntv.corePath="$RUNNER_TEMP/wolves/owntv-core-wolves" \
+            -Pkotlin.daemon.jvmargs=-Xmx4g \
+            :owntv-core-wolves:player-core:testDebugUnitTest \
+            :app:testStandardDebugUnitTest \
+            :owntv-core-wolves:core:testDebugUnitTest --tests '*RemoteGuideShortcutTest' \
+            :app:assembleX86_64Release :app:assembleStandardRelease
+      - name: Verify Android tests and APK contents
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          from zipfile import ZipFile
+
+          root = Path(os.environ['RUNNER_TEMP']) / 'wolves'
+          targets = [
+              ('Android app', 'android/app/build/test-results/testStandardDebugUnitTest', 274),
+              ('Playback core', 'owntv-core-wolves/player-core/build/test-results/testDebugUnitTest', 526),
+              ('Remote shortcuts', 'owntv-core-wolves/core/build/test-results/testDebugUnitTest', 2),
+          ]
+          summary = []
+          for name, folder, expected in targets:
+              suites = [ET.parse(p).getroot() for p in (root / folder).glob('TEST-*.xml')]
+              totals = {k: sum(int(s.get(k, 0)) for s in suites) for k in ('tests', 'errors', 'failures', 'skipped')}
+              if totals != dict(tests=expected, errors=0, failures=0, skipped=0):
+                  raise SystemExit(f'{name} failed verification: {totals}')
+              summary.append(f'{name}: {expected} passed')
+          for flavor, expected in [('standard', {'arm64-v8a', 'armeabi-v7a'}), ('x86_64', {'x86_64'})]:
+              folder = root / 'android/app/build/outputs/apk' / flavor / 'release'
+              apk, = folder.glob('*.apk')
+              with ZipFile(apk) as package:
+                  libs = {n.split('/')[1] for n in package.namelist() if n.startswith('lib/') and n.endswith('.so')}
+                  if libs != expected or package.testzip() is not None:
+                      raise SystemExit(f'Unexpected {flavor} package contents')
+              summary.append(f'{flavor} APK verified for {", ".join(sorted(libs))}')
+          print('\n'.join(summary))
+          Path(os.environ['GITHUB_STEP_SUMMARY']).write_text('\n\n'.join(summary))
+          PY
