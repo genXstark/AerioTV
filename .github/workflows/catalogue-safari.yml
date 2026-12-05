@@ -3,7 +3,12 @@ on:
   workflow_dispatch:
   push:
     branches: [qa/catalogue-layout]
-    paths: ['.github/workflows/catalogue-safari.yml', 'Scripts/safari_dashboard.js', 'Scripts/Fixtures/catalogue-web.enc']
+    paths:
+      - '.github/workflows/catalogue-safari.yml'
+      - 'Scripts/apple_web_qa.py'
+      - 'Scripts/boot_web_simulator.py'
+      - 'Scripts/safari_dashboard.js'
+      - 'Scripts/Fixtures/catalogue-web.enc'
 permissions:
   contents: read
 jobs:
