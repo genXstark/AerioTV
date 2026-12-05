@@ -51,13 +51,28 @@
         }
       }
       const before=performance.now();
-      (kind==='next'?$('#next'):$('#rows .row')).click();
-      await wait(()=>!video.paused&&video.readyState>=2&&video.currentTime>0,20000);
-      const ready=Math.round(performance.now()-before);
-      let firstPicture;
-      const observer=video.requestVideoFrameCallback(()=>{firstPicture=performance.now()});
-      try { await wait(()=>firstPicture!==undefined,12000) }
-      finally { video.cancelVideoFrameCallback(observer) }
+      let firstPicture,observer,ready;
+      const observeFirst=()=>{
+        if(firstPicture!==undefined)return;
+        if(observer!==undefined)video.cancelVideoFrameCallback(observer);
+        observer=video.requestVideoFrameCallback(now=>{
+          if(video.readyState>=2 && video.videoWidth)firstPicture=now;
+          else observeFirst();
+        });
+      };
+      video.addEventListener('loadedmetadata',observeFirst);
+      try {
+        (kind==='next'?$('#next'):$('#rows .row')).click();
+        observeFirst();
+        await wait(()=>{
+          const moving=!video.paused && video.readyState>=2 && video.currentTime>0;
+          if(moving && ready===undefined)ready=Math.round(performance.now()-before);
+          return moving && firstPicture!==undefined;
+        },20000);
+      } finally {
+        video.removeEventListener('loadedmetadata',observeFirst);
+        if(observer!==undefined)video.cancelVideoFrameCallback(observer);
+      }
       let frames=0,waits=0,last=firstPicture,worst=0,handle,waitingAt=null,waitMs=0;
       function frame(now){
         if(last)worst=Math.max(worst,now-last);
@@ -86,7 +101,12 @@
       const seconds=+(video.currentTime-a).toFixed(2);
       report.steps.push({kind,ready_ms:ready,first_frame_ms:Math.round(firstPicture-before),media_seconds:seconds,frames,changed_picture_samples:changes,visible:!document.hidden,waits,wait_ms:Math.round(waitMs),max_frame_gap_ms:Math.round(Math.max(worst,performance.now()-last))});
       if((frames<12&&changes<12)||seconds<(kind==='live'?10.8:4.95)||waits>0)throw Error('playback continuity');
-      } catch { failures.push(kind) }
+      } catch (error) {
+        failures.push(kind);
+        (report.failure_details ||= []).push({kind,reason:error.message,ready_state:video.readyState,
+          width:video.videoWidth,position_s:video.currentTime,paused:video.paused,visible:!document.hidden,
+          player:typeof engine!=='undefined' && engine?'managed':'native'});
+      }
     }
     if(failures.length)report.failed_stage=failures.join(', ');
   }catch{
