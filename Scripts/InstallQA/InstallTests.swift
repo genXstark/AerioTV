@@ -1,5 +1,6 @@
 import XCTest
 #if os(iOS)
+import UIKit
 import Vision
 #endif
 final class InstallTests: XCTestCase {
@@ -65,18 +66,20 @@ final class InstallTests: XCTestCase {
         func visible(_ item: XCUIElement) -> Bool { item.exists && item.isHittable }
         // The Share sheet can live in a separate system process. Safari then exposes
         // its container but none of the visible actions below it to XCTest.
-        func visibleWords(_ wanted: [String], above: CGFloat = 1) -> XCUICoordinate? {
+        func visibleWords(_ wanted: [String], above: CGFloat = 1, owner: XCUIApplication? = nil, raise: CGFloat = 0) -> XCUICoordinate? {
             guard let image = XCUIScreen.main.screenshot().image.cgImage else { return nil }
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
             request.recognitionLanguages = ["en-US"]
+            request.minimumTextHeight = 0.006
+            request.customWords = ["Wolves TV"]
             guard (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil else { return nil }
             for observation in request.results ?? [] {
                 guard let word = observation.topCandidates(1).first else { continue }
                 let text = word.string.trimmingCharacters(in: .punctuationCharacters).lowercased()
                 let box = observation.boundingBox
                 if wanted.contains(text), 1 - box.midY < above {
-                    return safari.coordinate(withNormalizedOffset: CGVector(dx: box.midX, dy: 1 - box.midY))
+                    return (owner ?? safari).coordinate(withNormalizedOffset: CGVector(dx: box.midX, dy: max(0, 1 - box.midY - raise)))
                 }
             }
             return nil
@@ -163,19 +166,40 @@ final class InstallTests: XCTestCase {
         if safari.state == .runningForeground { XCUIDevice.shared.press(.home) }
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let icon = board.icons.matching(NSPredicate(format: "label CONTAINS[c] 'Wolves TV'")).firstMatch
+        let resource = try XCTUnwrap(Bundle(for: InstallTests.self).url(forResource: "WolvesReference", withExtension: "png"))
+        let reference = try XCTUnwrap(UIImage(contentsOfFile: resource.path)?.cgImage)
         var launched = false
-        // New devices can land on either Home page. Check each one after icons settle.
-        for page in 0..<5 {
-            if icon.waitForExistence(timeout: 4) && icon.isHittable { icon.tap(); launched = true; break }
-            if page == 0 { board.swipeRight() } else { board.swipeLeft() }
-        }
-        if !launched {
-            let search = board.searchFields.firstMatch
-            if search.waitForExistence(timeout: 5) && search.isHittable {
-                search.tap(); search.typeText("Wolves TV")
-                let match = board.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Wolves TV'")).firstMatch
-                if match.waitForExistence(timeout: 12) && match.isHittable { match.tap(); launched = true }
+        // Use SpringBoard coordinates after leaving Safari. Wait for the Home
+        // Screen to settle before moving to another page.
+        for page in 0..<3 {
+            if board.state != .runningForeground {
+                XCUIDevice.shared.press(.home)
+                _ = board.wait(for: .runningForeground, timeout: 8)
             }
+            for _ in 0..<3 {
+                if icon.exists && icon.isHittable {
+                    icon.tap()
+                    launched = true
+                    break
+                }
+                if let image = XCUIScreen.main.screenshot().image.cgImage,
+                   let center = IconLocator.center(in: image, reference: reference) {
+                    board.coordinate(withNormalizedOffset: center).tap()
+                    launched = true
+                    break
+                }
+                if let caption = visibleWords(["wolves tv"], owner: board, raise: 0.033) {
+                    caption.tap()
+                    launched = true
+                    break
+                }
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+            if launched { break }
+            let direction: CGFloat = page == 0 ? 1 : -1
+            let start = board.coordinate(withNormalizedOffset: CGVector(dx: 0.5 + 0.33 * direction, dy: 0.77))
+            let end = board.coordinate(withNormalizedOffset: CGVector(dx: 0.5 - 0.33 * direction, dy: 0.77))
+            start.press(forDuration: 0.1, thenDragTo: end)
         }
         XCTAssertTrue(launched, "The installed Wolves TV icon was not available in SpringBoard")
         // The host verifies that this URL starts in standalone mode after tapping the installed icon.
