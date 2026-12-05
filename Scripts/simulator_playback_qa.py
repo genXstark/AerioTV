@@ -96,6 +96,31 @@ def playback(index, case, folder):
     advanced = longest = 0.0
     stats={"samples":0,"changes":0,"first_changed_ms":None}
     stop=Event()
+    movie = Path(os.environ["RUNNER_TEMP"]) / "native-demo/native-motion.mp4"
+    record_demo = preview and index == 0
+    def observe_recording():
+        while first is None:
+            if stop.wait(.1): return
+        recording_start = time.monotonic()
+        recorder = subprocess.Popen(["xcrun","simctl","io",udid,"recordVideo","--codec=h264",str(movie)],
+                                    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        try:
+            stop.wait(70)
+        finally:
+            if recorder.poll() is None: recorder.send_signal(signal.SIGINT)
+            recorder.wait(timeout=35)
+        # Decode the simulator display at half-second intervals. Skip player chrome and status bar.
+        args = ["ffmpeg","-v","error","-threads","2","-i",str(movie),"-an","-vf",
+                "fps=2,crop=iw*0.6:ih*0.08:iw*0.2:ih*0.46,scale=32:8","-pix_fmt","gray","-f","rawvideo","-"]
+        pixels = subprocess.check_output(args,timeout=70)
+        frames = [pixels[n:n+256] for n in range(0,len(pixels)-255,256)]
+        changed = [i for i in range(1,len(frames)) if sum(abs(x-y)>=8 for x,y in zip(frames[i-1],frames[i]))>=20]
+        stats["samples"],stats["changes"] = len(frames),len(changed)
+        if changed:
+            stats["first_changed_ms"] = round(1000*(recording_start-start+changed[0]*.5))
+        if len(frames) >= 4:
+            subprocess.run(["ffmpeg","-v","error","-y","-ss",str(min(4,len(frames)*.25)),"-i",str(movie),
+                            "-frames:v","1",str(movie.with_name("synthetic-playback.jpg"))],check=True,timeout=30)
     def observe_picture():
         picture=None
         while not stop.wait(2):
@@ -114,7 +139,7 @@ def playback(index, case, folder):
                 (Path(os.environ["RUNNER_TEMP"])/"native-demo/synthetic-playback.jpg").write_bytes(screen.read_bytes())
             picture=current
             stats["samples"]+=1
-    observer=Thread(target=observe_picture,daemon=True)
+    observer=Thread(target=observe_recording if record_demo else observe_picture,daemon=True)
     observer.start()
     try:
         while True:
@@ -135,7 +160,7 @@ def playback(index, case, folder):
         if last: longest=max(longest,time.monotonic()-last)
     finally:
         stop.set()
-        observer.join(10)
+        observer.join(145 if record_demo else 10)
         sim("terminate",udid,bundle,quiet=True)
     samples,changes=stats["samples"],stats["changes"]
     print(json.dumps(dict(case=index, launch_to_advancing_clock_ms=round(1000*(first-start)) if first else None,
@@ -197,7 +222,7 @@ with TemporaryDirectory() as folder:
         generated_url = f"http://127.0.0.1:{server.server_port}/motion.mp4"
         generated_ok = playback(0, dict(url=generated_url, live=False), folder)
         failed |= not generated_ok
-        if generated_ok:
+        if generated_ok and not preview:
             launch(STREAM=generated_url, LIVE="0")
             movie = demo / "native-motion.mp4"
             recorder = subprocess.Popen(["xcrun", "simctl", "io", udid, "recordVideo", "--codec=h264", str(movie)],
