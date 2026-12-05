@@ -9,7 +9,7 @@ on:
       - 'Features/Home/HomeView.swift'
       - 'Features/VOD/**'
       - 'Scripts/catalogue_layout_qa.py'
-      - 'Scripts/Fixtures/catalogue/**' 
+      - 'Scripts/Fixtures/catalogue/**'
 permissions:
   contents: read
 jobs:
@@ -45,4 +45,19 @@ jobs:
         with:
           name: iphone-catalogue-layout
           path: ${{ runner.temp }}/catalogue-proof/
+          retention-days: 4
+      - name: Package the checked simulator build
+        env:
+          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
+        run: |
+          set -eu
+          bundle="$(find "$RUNNER_TEMP/aerio/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)"
+          mkdir -p "$RUNNER_TEMP/native-package"
+          ditto "$bundle" "$RUNNER_TEMP/native-package/Wolves TV.app"
+          ditto -c -k "$RUNNER_TEMP/native-package" "$RUNNER_TEMP/WolvesTV-iOS-Simulator.zip"
+          "$(brew --prefix openssl@3)/bin/openssl" enc -aes-256-cbc -pbkdf2 -iter 100000 -in "$RUNNER_TEMP/WolvesTV-iOS-Simulator.zip" -out "$RUNNER_TEMP/catalogue-simulator.enc" -pass env:QA_SITE_KEY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checked-simulator-package
+          path: ${{ runner.temp }}/catalogue-simulator.enc
           retention-days: 4

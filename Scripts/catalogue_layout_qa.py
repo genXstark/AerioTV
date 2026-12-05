@@ -65,7 +65,13 @@ def locate(file):
 report={'simulator':device['name'],'screens':{}}
 for screen in ['movies','series']:
     env=dict(os.environ,SIMCTL_CHILD_PLAYER_QA_CATALOGUE=screen)
+    status=tmp/'qa-catalogue-loaded'
+    status.unlink(missing_ok=True)
     sim('launch','--terminate-running-process',udid,bundle,env=env)
+    for _ in range(50):
+        if status.exists(): break
+        time.sleep(.25)
+    assert status.exists() and status.read_text()=='ready',status.read_text() if status.exists() else 'Fixture did not load'
     file=proof/(screen+'.png')
     deadline=time.monotonic()+65
     while time.monotonic()<deadline:

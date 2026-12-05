@@ -481,16 +481,26 @@ final class VODStore: ObservableObject {
     #if os(iOS) && targetEnvironment(simulator) && DEBUG
     /// Populate the normal SQLite-backed catalogue for the simulator layout regression.
     func loadCatalogueFixture() async {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("qa-catalogue.json")
-        guard let data = try? Data(contentsOf: file),
-              let items = try? JSONDecoder().decode([VODDisplayItem].self, from: data) else { return }
-        let key = "wolves-layout-fixture"
-        catalogKey = key
-        for kind in [VODItemType.movie, .series] {
-            let group = items.filter { $0.type == kind }
-            _ = await catalog.writePage(group, playlistKey: key, kind: kind, generation: 1)
-            if kind == .movie { publishMovieCount(group.count, "layout test") }
-            else { publishSeriesCount(group.count, "layout test") }
+        let folder = FileManager.default.temporaryDirectory
+        let status = folder.appendingPathComponent("qa-catalogue-loaded")
+        do {
+            let items = try JSONDecoder().decode([VODDisplayItem].self, from: Data(contentsOf: folder.appendingPathComponent("qa-catalogue.json")))
+            let key = "wolves-layout-fixture"
+            catalogKey = key
+            for kind in [VODItemType.movie, .series] {
+                let group = items.filter { $0.type == kind }
+                _ = await catalog.writePage(group, playlistKey: key, kind: kind, generation: 1)
+                if kind == .movie {
+                    hasLoadedMovies = true
+                    publishMovieCount(group.count, "layout test")
+                } else {
+                    hasLoadedSeries = true
+                    publishSeriesCount(group.count, "layout test")
+                }
+            }
+            try Data("ready".utf8).write(to: status, options: .atomic)
+        } catch {
+            try? Data(String(describing: error).utf8).write(to: status, options: .atomic)
         }
     }
     #endif

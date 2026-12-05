@@ -623,10 +623,7 @@ struct AerioApp: App {
             Group {
                 #if os(iOS) && targetEnvironment(simulator) && DEBUG
                 if let section = ProcessInfo.processInfo.environment["PLAYER_QA_CATALOGUE"] {
-                    OnDemandView(vodStore: VODStore.shared, isPlaying: .constant(false),
-                                 isDetailPushed: .constant(false), popRequested: .constant(false),
-                                 initialSegment: section == "series" ? 1 : 0)
-                        .task { await VODStore.shared.loadCatalogueFixture() }
+                    SimulatorCatalogueRoot(section: section)
                 } else if ProcessInfo.processInfo.environment["PLAYER_QA_LIBRARY"] != nil {
                     Color.black.task { await SimulatorPlaybackProbe.checkLibrary() }
                 } else if let raw = ProcessInfo.processInfo.environment["PLAYER_QA_STREAM"], let url = URL(string: raw) {
@@ -2520,6 +2517,24 @@ enum RewindExitSweep {
 }
 
 #if os(iOS) && targetEnvironment(simulator) && DEBUG
+private struct SimulatorCatalogueRoot: View {
+    let section: String
+    @State private var ready = false
+
+    var body: some View {
+        if ready {
+            OnDemandView(vodStore: VODStore.shared, isPlaying: .constant(false),
+                         isDetailPushed: .constant(false), popRequested: .constant(false),
+                         initialSegment: section == "series" ? 1 : 0)
+        } else {
+            ProgressView().task {
+                await VODStore.shared.loadCatalogueFixture()
+                ready = true
+            }
+        }
+    }
+}
+
 private struct SimulatorPlaybackProbe: View {
     static func checkLibrary() async {
         let env = ProcessInfo.processInfo.environment
