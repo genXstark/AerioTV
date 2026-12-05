@@ -30,6 +30,7 @@ out.mkdir(exist_ok=True)
 results = {}
 pictures = set()
 loaded = threading.Event()
+safari_ready = threading.Event()
 recorder_ready = threading.Event()
 client = 'Safari'
 started = time.monotonic()
@@ -199,7 +200,10 @@ class Handler(PlayerHandler):
             return super().do_GET()
         url=urlsplit(self.path)
         path=url.path.strip('/')
-        if path=='qa/recorder-ready':
+        if path == 'qa/safari-ready':
+            safari_ready.set()
+            self.send(b'<!doctype html><title>Wolves TV</title>', 'text/html')
+        elif path=='qa/recorder-ready':
             recorder_ready.wait(90)
             self.send(b'ok','text/plain')
         elif clock and path in ('qa/time','qa/held'):
@@ -319,6 +323,27 @@ else:
     sim=['xcrun','simctl']
     from boot_web_simulator import boot_simulator
     udid=os.environ.get('QA_SIMULATOR_UDID') or boot_simulator()
+    # Exercise the browser and loopback network on a neutral page before opening
+    # a provider profile. A cold SpringBoard can acknowledge openurl before
+    # Safari is able to reach the host.
+    if provider:
+        for attempt, wait in enumerate((30, 60, 90)):
+            if attempt == 2:
+                subprocess.run(sim + ['shutdown', udid], check=True, timeout=90,
+                               stdout=subprocess.DEVNULL)
+                udid = boot_simulator()
+            probe = f'http://127.0.0.1:{server.server_port}/qa/safari-ready?attempt={attempt}'
+            opener = subprocess.Popen(sim + ['openurl', udid, probe],
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                if safari_ready.wait(wait):
+                    break
+            finally:
+                if opener.poll() is None:
+                    opener.kill()
+                opener.wait(timeout=10)
+        else:
+            raise RuntimeError('iPhone Safari could not reach the empty loopback readiness page')
     print('Simulator booted; opening the page in Safari',flush=True)
     # openurl brings Safari to the foreground itself. A separate synchronous
     # launch can hang on cold simulators before openurl has a chance to run.
