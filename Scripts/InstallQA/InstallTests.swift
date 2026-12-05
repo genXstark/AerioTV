@@ -113,7 +113,6 @@ final class InstallTests: XCTestCase {
         }
         XCTAssertTrue(choseHome, "The system Share sheet did not expose Add to Home Screen")
         let standalone = safari.switches["Open as Web App"].firstMatch
-        if standalone.exists && standalone.isHittable && standalone.value as? String == "0" { standalone.tap() }
         let addButton = safari.buttons["Add"].firstMatch
         let systemAdd = springboard.buttons["Add"].firstMatch
         func confirmationFrame(_ button: XCUIElement) -> Bool {
@@ -121,27 +120,46 @@ final class InstallTests: XCTestCase {
             let frame = button.frame.intersection(safari.frame)
             return !frame.isNull && frame.width > 1 && frame.height > 1
         }
-        let addDeadline = Date().addingTimeInterval(65)
-        var tappedConfirmation = false
-        while !tappedConfirmation && Date() < addDeadline {
-            if let confirm = [addButton, systemAdd].first(where: confirmationFrame) {
-                tapFrame(confirm)
-                tappedConfirmation = true
+        func confirmationVisible() -> Bool {
+            if safari.state != .runningForeground { return false }
+            return confirmationFrame(addButton) || confirmationFrame(systemAdd)
+                || visibleWords(["add to home screen"], above: 0.55) != nil
+        }
+        // The system displays a disabled Add before loading the icon and name.
+        // An OCR match on that button alone can dismiss Safari without installing.
+        let deadline = Date().addingTimeInterval(145)
+        var lastTap: Date?
+        var confirmed = false
+        while Date() < deadline {
+            if lastTap != nil && !confirmationVisible() {
+                confirmed = true
                 break
             }
-            if let add = visibleWords(["add"], above: 0.6) {
-                add.tap()
-                tappedConfirmation = true
-                break
+            if let previous = lastTap, Date().timeIntervalSince(previous) < 4 {
+                Thread.sleep(forTimeInterval: 0.5)
+                continue
+            }
+            let nameLoaded = visibleWords(["wolves tv"], above: 0.75) != nil
+            if nameLoaded {
+                if standalone.exists && standalone.isHittable && standalone.value as? String == "0" { standalone.tap() }
+                if let confirm = [addButton, systemAdd].first(where: confirmationFrame) {
+                    tapFrame(confirm)
+                    lastTap = Date()
+                } else if visibleWords(["add to home screen"], above: 0.55) != nil,
+                          let add = visibleWords(["add"], above: 0.6) {
+                    add.tap()
+                    lastTap = Date()
+                }
             }
             Thread.sleep(forTimeInterval: 0.5)
         }
-        XCTAssertTrue(tappedConfirmation, "The system did not show the Add confirmation")
-        let dismissDeadline = Date().addingTimeInterval(50)
-        while (confirmationFrame(addButton) || confirmationFrame(systemAdd)) && Date() < dismissDeadline {
-            Thread.sleep(forTimeInterval: 0.5)
+        if !confirmed {
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = "Home Screen confirmation at timeout"
+            attachment.lifetime = .keepAlways
+            add(attachment)
         }
-        XCTAssertFalse(confirmationFrame(addButton) || confirmationFrame(systemAdd), "Add to Home Screen was still on screen after confirmation")
+        XCTAssertTrue(confirmed, "The populated Wolves TV installation sheet did not confirm and close")
         if safari.state == .runningForeground { XCUIDevice.shared.press(.home) }
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let icon = board.icons.matching(NSPredicate(format: "label CONTAINS[c] 'Wolves TV'")).firstMatch
