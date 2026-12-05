@@ -50,9 +50,15 @@
       const frame=now=>{frames++;gap=Math.max(gap,now-prev);prev=now;id=video.requestVideoFrameCallback(frame)};
       const wait=()=>{if(waitAt===null){waits++;waitAt=performance.now()}};
       const resume=()=>{if(waitAt!==null){waitMs+=performance.now()-waitAt;waitAt=null}};
-      video.addEventListener('waiting',wait);video.addEventListener('playing',resume);id=video.requestVideoFrameCallback(frame);
+      video.addEventListener('waiting',wait);video.addEventListener('playing',resume);
+      const observeFrames=()=>{
+        if(id!==undefined)video.cancelVideoFrameCallback(id);
+        id=video.requestVideoFrameCallback(frame);
+      };
+      video.addEventListener('loadedmetadata',observeFrames);
+      observeFrames();
       await sleep(kind==='live'?30000:12000);
-      clearInterval(pixelTimer);resume();video.removeEventListener('waiting',wait);video.removeEventListener('playing',resume);video.cancelVideoFrameCallback(id);
+      clearInterval(pixelTimer);video.removeEventListener('loadedmetadata',observeFrames);resume();video.removeEventListener('waiting',wait);video.removeEventListener('playing',resume);video.cancelVideoFrameCallback(id);
       gap=Math.max(gap,performance.now()-prev);
       Object.assign(metrics,{frames,waits,wait_ms:Math.round(waitMs),changed_picture_samples:pixelReadable?changes:null,max_observed_frame_gap_ms:Math.round(gap),media_seconds:+(video.currentTime-pos).toFixed(2)});
       if(frames<10||waits>0||metrics.media_seconds<(kind==='live'?27:10))metrics.failed=true;

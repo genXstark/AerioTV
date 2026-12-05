@@ -36,7 +36,7 @@ jobs:
           set -eu
           test -n "$QA_SITE_KEY" || { echo "The review fixture key is required"; exit 1; }
           "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/web-qa.enc -out "$RUNNER_TEMP/qa-site.zip" -pass env:QA_SITE_KEY
-          echo "3301ee26566624579067c2ec386fd3eb9d8864b0376ad9dddf30998f84cce491  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
+          echo "3b81efebab703895aedf88e9874e55e4b661fd204282cda40ca5164399dc251c  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
           python3 - <<'PY'
           import os, zipfile
           from pathlib import Path
