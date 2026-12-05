@@ -1,0 +1,62 @@
+name: Wolves TV iPhone catalogue controls
+on:
+  workflow_dispatch:
+  push:
+    branches: [qa/catalogue-layout]
+    paths:
+      - '.github/workflows/catalogue-controls-recheck.yml'
+      - 'Scripts/catalogue_pin_qa.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  category-controls:
+    runs-on: macos-26
+    timeout-minutes: 28
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download the exact simulator binary used by the catalogue test
+        uses: actions/download-artifact@v4
+        with:
+          name: candidate-simulator-package
+          run-id: 47570113947
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/tested-app
+      - name: Open and verify the measured Wolves TV build
+        env:
+          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
+        run: |
+          set -eu
+          destination="$RUNNER_TEMP/aerio/Build/Products/Debug-iphonesimulator"
+          mkdir -p "$destination"
+          "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in "$RUNNER_TEMP/tested-app/catalogue-simulator.enc" -out "$RUNNER_TEMP/tested-app.zip" -pass env:QA_SITE_KEY
+          echo "ed6fc6894506f1adf2f02f0b9a7230a35978bf5a68e79af3f7c266b1b4e3e09d  $RUNNER_TEMP/tested-app.zip" | shasum -a 256 -c -
+          ditto -x -k "$RUNNER_TEMP/tested-app.zip" "$destination"
+      - name: Measure posters on both native catalogue screens
+        run: |
+          tools_dir="$RUNNER_TEMP/axe"
+          mkdir -p "$tools_dir"
+          curl -fsSL https://github.com/cameroncooke/AXe/releases/download/v2.2.0/AXe-macOS-v2.2.0-universal.tar.gz -o "$tools_dir/axe.tgz"
+          echo "456772eeec29cc3a4bcdf7f8fa46dfea39aa5e21350feea027e7e7c2f1c76922  $tools_dir/axe.tgz" | shasum -a 256 -c -
+          tar -xf "$tools_dir/axe.tgz" -C "$tools_dir"
+          export PATH="$(dirname "$(find "$tools_dir" -type f -name axe -print -quit)"):$PATH"
+          axe --version
+          python3 -m venv "$RUNNER_TEMP/image-check"
+          "$RUNNER_TEMP/image-check/bin/pip" -q install opencv-python-headless
+          WOLVES_TEST_POSTERS="$PWD/Scripts/Fixtures/catalogue" "$RUNNER_TEMP/image-check/bin/python" Scripts/catalogue_layout_qa.py
+          python3 Scripts/catalogue_pin_qa.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-catalogue-layout
+          path: ${{ runner.temp }}/catalogue-proof/
+          retention-days: 4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checked-simulator-package
+          path: ${{ runner.temp }}/tested-app/catalogue-simulator.enc
+          retention-days: 4

@@ -32,28 +32,73 @@ def preference():
     except FileNotFoundError:
         return ""
 
-def wait_preference(expected):
-    end = time.monotonic()+12
-    while time.monotonic()<end:
-        if preference()==expected:
-            return
-        time.sleep(.25)
-    raise AssertionError("The channel pin did not persist")
+proof = root / "catalogue-proof"
+proof.mkdir(exist_ok=True)
+evidence = {"device": phone["name"], "states": [], "passed": False}
+started = time.monotonic()
+
+def save():
+    (proof / "pin.json").write_text(json.dumps(evidence, indent=2))
 
 def axe(*args):
     return subprocess.check_output(["axe", *args, "--udid", udid], text=True, timeout=25)
 
-def find_node(field, value):
-    end = time.monotonic()+35
-    while time.monotonic()<end:
-        nodes = list(json.loads(axe("describe-ui")))
-        while nodes:
-            node=nodes.pop()
-            if node.get(field)==value:
-                return node
-            nodes.extend(node.get("children", []))
+def controls():
+    nodes = list(json.loads(axe("describe-ui")))
+    drawer = {}
+    while nodes:
+        node = nodes.pop()
+        identifier = node.get("AXUniqueId") or ""
+        label = node.get("AXLabel")
+        if identifier.startswith("channel-pin-") or label == "Channel categories":
+            drawer[identifier if identifier.startswith("channel-pin-") else "drawer"] = {
+                "label": label, "frame": node.get("AXFrame")
+            }
+        nodes.extend(node.get("children", []))
+    return drawer
+
+def record(step, visible=None):
+    evidence["states"].append({
+        "step": step, "seconds": round(time.monotonic() - started, 2),
+        "stored": preference(), "controls": visible if visible is not None else controls()
+    })
+    save()
+
+def wait_control(identifier, label):
+    end = time.monotonic() + 30
+    previous = None
+    while time.monotonic() < end:
+        visible = controls()
+        current = visible.get(identifier)
+        if current and current.get("label") == label and current == previous:
+            record(label + " / " + identifier, visible)
+            return
+        previous = current
+        time.sleep(.35)
+    record("timed out waiting for " + label + " / " + identifier, visible)
+    raise AssertionError(f"{identifier} did not settle at {label}; see pin.json")
+
+def wait_preference(expected):
+    end = time.monotonic() + 25
+    while time.monotonic() < end:
+        if preference() == expected:
+            return
+        time.sleep(.3)
+    record("persisted preference timeout")
+    raise AssertionError(f"Expected default {expected!r}, found {preference()!r}")
+
+def launch_drawer(env):
+    sim("launch", "--terminate-running-process", udid, bundle, env=env)
+    for _ in range(50):
+        visible = controls()
+        if "channel-pin-Sports" in visible:
+            return
+        if "drawer" in visible:
+            axe("tap", "--label", "Channel categories")
+            return
         time.sleep(.5)
-    raise AssertionError("The expected live category control is missing")
+    record("missing drawer", visible)
+    raise AssertionError("Could not open Channel categories")
 
 with TemporaryDirectory() as tmp:
     server=ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory=tmp))
@@ -65,17 +110,35 @@ with TemporaryDirectory() as tmp:
     Thread(target=server.serve_forever,daemon=True).start()
     try:
         env=dict(os.environ,SIMCTL_CHILD_PLAYER_QA_CATALOGUE="live",SIMCTL_CHILD_PLAYER_QA_PLAYLIST=origin+"/pin.m3u")
-        sim("launch","--terminate-running-process",udid,bundle,env=env)
-        find_node("AXLabel","Channel categories")
-        axe("tap","--label","Channel categories")
-        find_node("AXUniqueId","channel-pin-Sports")
-        assert preference()=="", "Unexpected previous default on the new simulator"
-        axe("tap","--id","channel-pin-Sports")
-        wait_preference("Sports")
-        axe("tap","--id","channel-pin-Sports")
+        choose, clear = "Set as default group", "Clear default group"
+        sports, all_channels = "channel-pin-Sports", "channel-pin-All"
+        launch_drawer(env)
+        wait_control(all_channels, clear)
+        wait_control(sports, choose)
         wait_preference("")
-        print("Verified the Sports channel group pin and restored the original default.", flush=True)
+        axe("tap", "--id", sports)
+        wait_control(sports, clear)
+        wait_preference("Sports")
+        # Relaunch between taps to verify that Sports remains the default in a new process.
+        launch_drawer(env)
+        wait_control(sports, clear)
+        wait_control(all_channels, choose)
+        axe("tap", "--id", sports)
+        wait_control(sports, choose)
+        wait_control(all_channels, clear)
+        sim("launch", udid, "com.apple.Preferences")
+        wait_preference("")
+        launch_drawer(env)
+        wait_control(sports, choose)
+        wait_control(all_channels, clear)
+        wait_preference("")
+        evidence["passed"] = True
+        save()
         with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as report:
-            report.write("\nThe native Sports category pin persisted and cleared on the iPhone Simulator.\n")
+            report.write("\nThe Sports default and its removal both survived an app relaunch.\n")
+    except Exception:
+        sim("io", udid, "screenshot", str(proof / "pin-failure.png"), stderr=subprocess.DEVNULL)
+        save()
+        raise
     finally:
         server.shutdown()
