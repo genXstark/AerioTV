@@ -1,0 +1,12 @@
+// Scope the local plugin repository to the two verified Foojay coordinates.
+gradle.beforeSettings { settings ->
+    settings.pluginManagement.repositories.maven {
+        name = 'WolvesToolchainReview'
+        url = new File(System.getenv('WOLVES_QA_TOOLCHAIN_REPO')).toURI()
+        content {
+            includeModule('org.gradle.toolchains.foojay-resolver-convention',
+                          'org.gradle.toolchains.foojay-resolver-convention.gradle.plugin')
+            includeModule('org.gradle.toolchains', 'foojay-resolver')
+        }
+    }
+}

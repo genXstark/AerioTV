@@ -6,6 +6,8 @@ on:
     paths:
       - .github/workflows/android-review.yml
       - Scripts/Fixtures/android-review.enc
+      - Scripts/Fixtures/android-toolchain.gradle
+      - Scripts/Fixtures/android-toolchain.zip
 permissions:
   contents: read
 jobs:
@@ -31,11 +33,18 @@ jobs:
           unzip -q "$src" -d "$RUNNER_TEMP/wolves"
           mv "$RUNNER_TEMP/wolves/core" "$RUNNER_TEMP/wolves/owntv-core-wolves"
           chmod +x "$RUNNER_TEMP/wolves/android/gradlew" "$RUNNER_TEMP/wolves/owntv-core-wolves/gradlew"
+      - name: Prepare the pinned Gradle toolchain plugin
+        run: |
+          set -euo pipefail
+          plugin="$GITHUB_WORKSPACE/Scripts/Fixtures/android-toolchain.zip"
+          echo "b93cbf576f3f85bd2c665d8bd57fe3cd021d13f697797fd842361543877b4a5c  $plugin" | sha256sum -c -
+          unzip -q "$plugin" -d "$RUNNER_TEMP/wolves-toolchain"
       - name: Build and test both Android TV variants
         run: |
           set -euo pipefail
+          export WOLVES_QA_TOOLCHAIN_REPO="$RUNNER_TEMP/wolves-toolchain/m2"
           cd "$RUNNER_TEMP/wolves/android"
-          ./gradlew --no-daemon --max-workers=2 --console=plain \
+          ./gradlew --init-script "$GITHUB_WORKSPACE/Scripts/Fixtures/android-toolchain.gradle" --no-daemon --max-workers=2 --console=plain \
             -Powntv.corePath="$RUNNER_TEMP/wolves/owntv-core-wolves" \
             -Pkotlin.daemon.jvmargs=-Xmx4g \
             :owntv-core-wolves:player-core:testDebugUnitTest \
