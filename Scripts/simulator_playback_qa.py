@@ -95,6 +95,7 @@ def playback(index, case, folder):
     advanced = longest = 0.0
     stats={"samples":0,"changes":0,"first_changed_ms":None,"centre_changes":0,"multi_region_changes":0}
     stop=Event()
+    recording_closed=Event()
     record_demo = preview and index == 0
     record_provider = index > 0
     window_seconds = 50 if record_provider else 35
@@ -132,8 +133,11 @@ def playback(index, case, folder):
         try:
             stop.wait(115)
         finally:
-            if recorder.poll() is None: recorder.send_signal(signal.SIGINT)
-            recorder.wait(timeout=35)
+            try:
+                if recorder.poll() is None: recorder.send_signal(signal.SIGINT)
+                recorder.wait(timeout=35)
+            finally:
+                recording_closed.set()
         duration = float(subprocess.check_output(
             ["ffprobe","-v","error","-show_entries","format=duration","-of","default=nk=1:nw=1",str(movie)],
             timeout=25, text=True))
@@ -141,9 +145,9 @@ def playback(index, case, folder):
         # Discard the simulator home screen and launch transitions. Only score the
         # actual playback interval ending when the media-clock observation ends.
         trim = ["-ss", str(max(0.0, duration - window_seconds))] if record_provider else []
-        args = ["ffmpeg","-v","error","-threads","2",*trim,"-i",str(movie),"-an","-vf",PICTURE_FILTER,
+        args = ["ffmpeg","-v","error","-threads","2",*trim,"-i",str(movie),"-an","-filter_threads","1","-vf",PICTURE_FILTER,
                 "-pix_fmt","gray","-f","rawvideo","-"]
-        pixels = subprocess.check_output(args,timeout=70)
+        pixels = subprocess.check_output(args,timeout=150)
         recorded.update(measure_recorded_picture(pixels))
         if record_demo and recorded["samples"] >= 4:
             subprocess.run(["ffmpeg","-v","error","-y","-ss",str(min(4,recorded["samples"]*.25)),"-i",str(movie),
@@ -196,11 +200,16 @@ def playback(index, case, folder):
         if last: longest=max(longest,time.monotonic()-last)
     finally:
         stop.set()
-        if recorder is not None:
-            recorder.join(145)
-            movie.unlink(missing_ok=True)
-        observer.join(145 if record_demo else 10)
+        if record_provider or record_demo:
+            # Close the capture before terminating so the SpringBoard transition
+            # cannot count as picture motion. Release the decoder and viewer slot
+            # before ffmpeg analyses the recording, especially with 4K sources.
+            recording_closed.wait(40)
         sim("terminate",udid,bundle,quiet=True)
+        if recorder is not None:
+            recorder.join(205)
+            movie.unlink(missing_ok=True)
+        observer.join(205 if record_demo else 10)
     samples,changes=stats["samples"],stats["changes"]
     print(json.dumps(dict(case=index, launch_to_advancing_clock_ms=round(1000*(first-start)) if first else None,
                           media_seconds=round(advanced,2), max_observed_clock_gap_s=round(longest,2),

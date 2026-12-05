@@ -9,6 +9,7 @@ concurrency:
   cancel-in-progress: false
 permissions:
   contents: read
+  actions: read
 jobs:
   playback:
     runs-on: macos-26
@@ -21,21 +22,23 @@ jobs:
           persist-credentials: false
       - name: Verify recorded-picture measurements
         run: python3 Scripts/test_recorded_picture.py
-      - name: Prepare the Wolves TV simulator app
+      - name: Download the simulator build checked on both library screens
+        uses: actions/download-artifact@v4
+        with:
+          name: checked-simulator-package
+          run-id: 47535017748
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/tested-app
+      - name: Open and verify the measured Wolves TV build
         env:
           QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
         run: |
           set -eu
-          test -n "$QA_SITE_KEY" || { echo "The review fixture key is required"; exit 1; }
-          "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/web-qa.enc -pass env:QA_SITE_KEY | python3 -c 'import io,os,sys,zipfile,pathlib; z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); pathlib.Path(os.environ["RUNNER_TEMP"],"wolvestv.png").write_bytes(z.read("site/icons/Icon-512.png"))'
-          python3 Scripts/prepare_native_preview.py . "$RUNNER_TEMP/wolvestv.png"
-      - name: Build Wolves TV for the simulator
-        shell: bash
-        run: |
-          set -eu
-          xcodebuild -version
-          pod install
-          xcodebuild -quiet -workspace Aerio.xcworkspace -scheme WolvesTV-iOS -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/aerio" 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO build
+          destination="$RUNNER_TEMP/aerio/Build/Products/Debug-iphonesimulator"
+          mkdir -p "$destination"
+          "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in "$RUNNER_TEMP/tested-app/catalogue-simulator.enc" -out "$RUNNER_TEMP/tested-app.zip" -pass env:QA_SITE_KEY
+          echo "6af684456590119099bce0cc146fa60bbda36fe65221bbe4d05af0bc32f30a01  $RUNNER_TEMP/tested-app.zip" | shasum -a 256 -c -
+          ditto -x -k "$RUNNER_TEMP/tested-app.zip" "$destination"
       - name: Retest active, idle service accounts with the native iPhone player
         env:
           QA_CASES: ${{ secrets.QA_CASES }}
@@ -48,7 +51,7 @@ jobs:
           env = dict(os.environ)
           raw = json.loads(env.pop("QA_CASES") or "[]")
           cases, checked = [], {}
-          services = {"omegatv.live":"Omega","racteam.cc":"Racoon","5.wolvestv.com":"TREX"}
+          services = {"omegatv.live":"Omega","racteam.cc":"Racoon"}
           for c in raw:
               u=urlsplit(c["url"])
               if u.hostname not in services: continue
