@@ -14,7 +14,8 @@ import time
 from qa_clock import ClockSignal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit, parse_qs, unquote
+from urllib.parse import urlsplit, parse_qs, unquote, urlencode
+from urllib.request import Request, urlopen
 
 review_build = Path(os.environ['RUNNER_TEMP']) / 'qa-site'
 site = review_build / 'site'
@@ -39,14 +40,24 @@ provider=int(os.environ.get('QA_PROVIDER','0'))
 access=None
 token=secrets.token_urlsafe(32)
 if provider:
-    accounts={}
+    host=('omegatv.live','racteam.cc')[provider-1]
     for case in json.loads(os.environ.pop('QA_CASES')):
         parts=urlsplit(case['url'])
-        if case['live'] and parts.netloc not in accounts:
+        if case['live'] and parts.hostname==host:
             _,user,password,channel=parts.path.strip('/').split('/')
-            accounts[parts.netloc]=dict(base=parts.scheme+'://'+parts.netloc,user=unquote(user),
+            access=dict(base=parts.scheme+'://'+parts.netloc,user=unquote(user),
                 password=unquote(password),channel=channel.split('.')[0])
-    access=list(accounts.values())[provider-1]
+            break
+    if access is None: raise SystemExit('The selected service has no authorized live fixture')
+    query=urlencode({'username':access['user'],'password':access['password']})
+    for attempt in range(15):
+        request=Request(access['base']+'/player_api.php?'+query,headers={'Cache-Control':'no-cache'})
+        try:
+            with urlopen(request,timeout=8) as response: account=json.load(response)['user_info']
+            if account['status']=='Active' and int(account['active_cons'])==0: break
+        except (OSError,KeyError,ValueError): pass
+        time.sleep(4)
+    else: raise SystemExit('The selected service has no free viewer slot')
     title, series, movie_id, series_id, episode_id = [
         ('Violent Night 2', 'The New Adventures of Lucky Luke', '616094', '22623', '616121'),
         ('Diary of a Wimpy Kid', 'Tulsa King', '362047', '181', '94034')

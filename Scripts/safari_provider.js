@@ -112,6 +112,9 @@
     await until(()=>!$('#source').open&&$('#rows .row'),35000);
     result.catalogue_ms=Math.round(performance.now()-start);
     stage='guide';
+    const live=document.querySelector('#library [data-view="live"]');
+    if(live)live.click();
+    await until(()=>$('#rows .row')?.getBoundingClientRect().width>0,8000);
     const channel=channels.find(c=>c.stream===access.channel);
     if(!channel)throw Error();
     search(channel.name);
