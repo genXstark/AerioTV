@@ -16,6 +16,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs, unquote, urlencode
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+import ssl
 
 review_build = Path(os.environ['RUNNER_TEMP']) / 'qa-site'
 site = review_build / 'site'
@@ -42,15 +44,30 @@ reference_urls={}
 token=secrets.token_urlsafe(32)
 
 
+slot_state = {}
 def viewer_slot_free():
-    request=Request(access['base']+'/player_api.php?'+query+'&_='+str(time.time_ns()),
-                    headers={'Cache-Control':'no-cache','Pragma':'no-cache'})
+    request = Request(access['base'] + '/player_api.php?' + query + '&_=' + str(time.time_ns()),
+                      headers={'Cache-Control':'no-cache', 'Pragma':'no-cache'})
+    slot_state.clear()
     try:
-        with urlopen(request,timeout=5) as response:
-            info=json.load(response)['user_info']
-        return info['status']=='Active' and int(info['active_cons'])==0
-    except (OSError,KeyError,ValueError):
-        return False
+        with urlopen(request, timeout=6) as response:
+            slot_state['http'] = response.status
+            info = json.load(response)['user_info']
+        slot_state['authorized'] = str(info.get('auth','1')) == '1'
+        slot_state['account'] = str(info.get('status','unknown'))[:20]
+        slot_state['active'] = int(info['active_cons'])
+        slot_state['limit'] = int(info['max_connections'])
+        return (slot_state['authorized'] and slot_state['account']=='Active'
+                and slot_state['active'] < slot_state['limit'])
+    except HTTPError as error:
+        slot_state['http'] = error.code
+    except URLError as error:
+        slot_state['transport'] = type(error.reason).__name__
+        if isinstance(error.reason, ssl.SSLCertVerificationError):
+            slot_state['verify_code'] = error.reason.verify_code
+    except (OSError, KeyError, ValueError, TypeError) as error:
+        slot_state['transport'] = type(error).__name__
+    return False
 
 
 if provider:
@@ -79,8 +96,14 @@ if provider:
     query=urlencode({'username':access['user'],'password':access['password']})
     for attempt in range(30):
         if viewer_slot_free(): break
+        if attempt >= 2 and (slot_state.get('http') in (401,403,451,461) or 'verify_code' in slot_state):
+            break
         time.sleep(8)
-    else: raise SystemExit('The selected service has no free viewer slot')
+    if not (slot_state.get('account') == 'Active' and slot_state.get('authorized') and
+            slot_state.get('active',0) < slot_state.get('limit',0)):
+        result = {'platform':sys.argv[1], 'provider':provider, 'failed_stage':'open provider account', 'provider_response':dict(slot_state)}
+        (out/(sys.argv[1]+f'-provider-{provider}.json')).write_text(json.dumps(result,indent=2))
+        raise SystemExit(json.dumps(result))
     selected={('live',access['channel']):'live',('movie',movie_id):'movie',('series',episode_id):'episode'}
     for case in cases:
         parts=urlsplit(case['url'])

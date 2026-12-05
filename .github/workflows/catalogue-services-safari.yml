@@ -8,7 +8,7 @@ on:
         default: false
   push:
     branches: [qa/catalogue-layout]
-    paths: ['.github/workflows/catalogue-services-safari.yml', 'Scripts/safari_provider.js', 'Scripts/Fixtures/catalogue-web.enc']
+    paths: ['.github/workflows/catalogue-services-safari.yml', 'Scripts/safari_provider.js', 'Scripts/apple_web_qa.py', 'Scripts/qa_trial_profiles.py', 'Scripts/Fixtures/catalogue-web.enc']
 concurrency:
   group: wolves-review-provider-slots
   cancel-in-progress: false
