@@ -2,7 +2,7 @@ name: Wolves TV Android review
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [qa/catalogue-layout]
     paths:
       - .github/workflows/android-review.yml
       - Scripts/Fixtures/android-review.enc
@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           src="$RUNNER_TEMP/wolves-source.zip"
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/android-review.enc -out "$src" -pass env:QA_SITE_KEY
-          echo "4c43fe07a65ab42194fa1c91d02aba6321a4c2c1124168033af8e13f34dc9c32  $src" | sha256sum -c -
+          echo "4eacd21f466e5a164244a5552f70f5015faae6188ecbe896ef2bdc5a2bbaf823  $src" | sha256sum -c -
           unzip -q "$src" -d "$RUNNER_TEMP/wolves"
           mv "$RUNNER_TEMP/wolves/core" "$RUNNER_TEMP/wolves/android/playback-core"
           chmod +x "$RUNNER_TEMP/wolves/android/gradlew" "$RUNNER_TEMP/wolves/android/playback-core/gradlew"
