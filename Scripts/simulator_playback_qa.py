@@ -91,8 +91,6 @@ def wait_for_available_test_slot(media_url, seconds=240):
 def playback(index, case, folder):
     position_file = tmp / "qa-position"
     position_file.unlink(missing_ok=True)
-    start = time.monotonic()
-    launch(STREAM=case["url"], LIVE=str(int(case["live"])))
     first = last = previous = None
     advanced = longest = 0.0
     stats={"samples":0,"changes":0,"first_changed_ms":None,"centre_changes":0,"multi_region_changes":0}
@@ -103,17 +101,47 @@ def playback(index, case, folder):
     movie = (Path(os.environ["RUNNER_TEMP"]) / "native-demo/native-motion.mp4"
              if record_demo else folder / "provider-display.mp4")
     recorded = {"samples": 0, "changes": 0, "moving_quarters": 0}
+    def start_recorder():
+        return subprocess.Popen(["xcrun","simctl","io",udid,"recordVideo","--codec=h264",str(movie)],
+                                stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+
+    # Attaching simctl's recorder and taking an independent screenshot at the same
+    # time can lose the opening portion of a healthy recording. Arm before launching.
+    early_recorder = start_recorder() if record_provider else None
+    if early_recorder is not None:
+        deadline = time.monotonic() + 15
+        while not movie.exists() and time.monotonic() < deadline:
+            if early_recorder.poll() is not None:
+                raise RuntimeError("The simulator recorder exited during startup")
+            time.sleep(.1)
+    start = time.monotonic()
+    try:
+        launch(STREAM=case["url"], LIVE=str(int(case["live"])))
+    except BaseException:
+        if early_recorder is not None and early_recorder.poll() is None:
+            early_recorder.send_signal(signal.SIGINT)
+            early_recorder.wait(timeout=35)
+        raise
+
     def observe_recording():
-        while first is None:
-            if stop.wait(.1): return
-        recorder = subprocess.Popen(["xcrun","simctl","io",udid,"recordVideo","--codec=h264",str(movie)],
-                                    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        recorder = early_recorder
+        if recorder is None:
+            while first is None:
+                if stop.wait(.1): return
+            recorder = start_recorder()
         try:
-            stop.wait(70)
+            stop.wait(115)
         finally:
             if recorder.poll() is None: recorder.send_signal(signal.SIGINT)
             recorder.wait(timeout=35)
-        args = ["ffmpeg","-v","error","-threads","2","-i",str(movie),"-an","-vf",PICTURE_FILTER,
+        duration = float(subprocess.check_output(
+            ["ffprobe","-v","error","-show_entries","format=duration","-of","default=nk=1:nw=1",str(movie)],
+            timeout=25, text=True))
+        recorded["duration_s"] = round(duration, 2)
+        # Discard the simulator home screen and launch transitions. Only score the
+        # actual playback interval ending when the media-clock observation ends.
+        trim = ["-ss", str(max(0.0, duration - window_seconds))] if record_provider else []
+        args = ["ffmpeg","-v","error","-threads","2",*trim,"-i",str(movie),"-an","-vf",PICTURE_FILTER,
                 "-pix_fmt","gray","-f","rawvideo","-"]
         pixels = subprocess.check_output(args,timeout=70)
         recorded.update(measure_recorded_picture(pixels))
@@ -122,7 +150,7 @@ def playback(index, case, folder):
                             "-frames:v","1",str(movie.with_name("synthetic-playback.jpg"))],check=True,timeout=30)
     def observe_picture():
         picture=None
-        while not stop.wait(2):
+        while not stop.wait(7 if record_provider else 2):
             if first is None: continue
             screen=folder/"screen.jpg"
             try:
@@ -180,6 +208,7 @@ def playback(index, case, folder):
                           picture_samples=samples, changed_pictures=changes,
                           centre_changes=stats["centre_changes"], multi_region_changes=stats["multi_region_changes"],
                           media_kind=("live" if case["live"] else "on demand"),
+                          recording_seconds=recorded.get("duration_s"),
                           recorded_samples=recorded["samples"], recorded_changes=recorded["changes"],
                           moving_quarters=recorded["moving_quarters"])), flush=True)
     # Independently require moving pixels across multiple quarters of the screen recording.
