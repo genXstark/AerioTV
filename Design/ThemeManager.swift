@@ -17,7 +17,7 @@ enum AppTheme: String, CaseIterable, Codable {
 
     var displayName: String {
         switch self {
-        case .aerio: return "AerioTV"
+        case .aerio: return "Wolves TV"
         case .midnight:    return "Midnight"
         case .sunset:      return "Sunset"
         case .forest:      return "Forest"
@@ -32,7 +32,7 @@ enum AppTheme: String, CaseIterable, Codable {
     var accentPrimary: Color {
         switch self {
         case .custom:      return Color(hex: ThemeManager.shared.customPalette.darkAccent)
-        case .aerio: return Color(hex: "1AC4D8")   // Aerio cyan
+        case .aerio: return Color(hex: "51A9FF")   // Wolves blue
         case .midnight:    return Color(hex: "60A5FA")
         case .sunset:      return Color(hex: "FB923C")
         case .forest:      return Color(hex: "4ADE80")
@@ -45,7 +45,7 @@ enum AppTheme: String, CaseIterable, Codable {
     var accentSecondary: Color {
         switch self {
         case .custom:      return Color(hex: ThemeManager.shared.customPalette.darkAccentSecondary)
-        case .aerio: return Color(hex: "1A8FA8")   // Aerio deep teal
+        case .aerio: return Color(hex: "3288D9")   // Wolves secondary blue
         case .midnight:    return Color(hex: "3B82F6")
         case .sunset:      return Color(hex: "F97316")
         case .forest:      return Color(hex: "22C55E")
@@ -115,7 +115,7 @@ enum AppTheme: String, CaseIterable, Codable {
     var lightAccentPrimary: Color {
         switch self {
         case .custom:      return Color(hex: ThemeManager.shared.customPalette.lightAccent)
-        case .aerio:       return Color(hex: "0E8FA0")   // deep teal-cyan
+        case .aerio:       return Color(hex: "1565BA")   // blue on light backgrounds
         case .midnight:    return Color(hex: "2563EB")
         case .sunset:      return Color(hex: "E8590C")
         case .forest:      return Color(hex: "16A34A")
@@ -128,7 +128,7 @@ enum AppTheme: String, CaseIterable, Codable {
     var lightAccentSecondary: Color {
         switch self {
         case .custom:      return Color(hex: ThemeManager.shared.customPalette.lightAccentSecondary)
-        case .aerio:       return Color(hex: "0B6E7C")
+        case .aerio:       return Color(hex: "0B528E")
         case .midnight:    return Color(hex: "1D4ED8")
         case .sunset:      return Color(hex: "C2410C")
         case .forest:      return Color(hex: "15803D")
@@ -225,7 +225,7 @@ final class ThemeManager: ObservableObject, @unchecked Sendable {
     @Published var useCustomAccent: Bool = false {
         didSet { UserDefaults.standard.set(useCustomAccent, forKey: "useCustomAccent") }
     }
-    @Published var customAccentHex: String = "1AC4D8" {
+    @Published var customAccentHex: String = "51A9FF" {
         didSet { UserDefaults.standard.set(customAccentHex, forKey: "customAccentHex") }
     }
 
@@ -268,7 +268,7 @@ final class ThemeManager: ObservableObject, @unchecked Sendable {
         // upgrade-safety property (existing users must not flip to light).
         appearanceMode   = AppearanceMode(rawValue: storedAppearanceMode) ?? .dark
         useCustomAccent  = UserDefaults.standard.bool(forKey: "useCustomAccent")
-        customAccentHex  = UserDefaults.standard.string(forKey: "customAccentHex") ?? "1AC4D8"
+        customAccentHex  = UserDefaults.standard.string(forKey: "customAccentHex") ?? "51A9FF"
         trueBlack        = UserDefaults.standard.bool(forKey: ThemeManager.trueBlackKey)
         let base = CustomThemePalette.clean(UserDefaults.standard.string(forKey: ThemeManager.customThemeHexKey))
             ?? CustomThemePalette.defaultHex
@@ -306,7 +306,7 @@ final class ThemeManager: ObservableObject, @unchecked Sendable {
         if m != appearanceMode { appearanceMode = m }
         let ca = UserDefaults.standard.bool(forKey: "useCustomAccent")
         if ca != useCustomAccent { useCustomAccent = ca }
-        let hex = UserDefaults.standard.string(forKey: "customAccentHex") ?? "1AC4D8"
+        let hex = UserDefaults.standard.string(forKey: "customAccentHex") ?? "51A9FF"
         if hex != customAccentHex { customAccentHex = hex }
         let base = CustomThemePalette.clean(ud.string(forKey: ThemeManager.customThemeHexKey))
             ?? CustomThemePalette.defaultHex

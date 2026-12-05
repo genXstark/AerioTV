@@ -5,6 +5,7 @@ on:
     branches: [qa/catalogue-layout]
     paths:
       - '.github/workflows/tvos-remote.yml'
+      - 'Design/ThemeManager.swift'
       - 'App/**'
       - 'Features/**'
       - 'Shared/**'

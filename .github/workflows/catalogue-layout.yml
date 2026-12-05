@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/catalogue-layout.yml'
       - 'App/AerioApp.swift'
+      - 'Design/ThemeManager.swift'
       - 'Features/Home/HomeView.swift'
       - 'Features/VOD/**'
       - 'Scripts/catalogue_layout_qa.py'

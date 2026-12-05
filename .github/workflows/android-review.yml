@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           src="$RUNNER_TEMP/wolves-source.zip"
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/android-review.enc -out "$src" -pass env:QA_SITE_KEY
-          echo "46d3cbb57071f3edc465a64a98afb787a4fcc08fe29479edc97dd99f1b7f9682  $src" | sha256sum -c -
+          echo "deec6fe2e9d652f74ef30e7648b9b38ed8d635a541d46561f3febe1a3585e33c  $src" | sha256sum -c -
           unzip -q "$src" -d "$RUNNER_TEMP/wolves"
           mv "$RUNNER_TEMP/wolves/core" "$RUNNER_TEMP/wolves/android/playback-core"
           chmod +x "$RUNNER_TEMP/wolves/android/gradlew" "$RUNNER_TEMP/wolves/android/playback-core/gradlew"
