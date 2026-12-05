@@ -39,7 +39,7 @@ jobs:
           set -eu
           xcodebuild -version
           pod install
-          xcodebuild -quiet -workspace Aerio.xcworkspace -scheme Aerio_iOS -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/aerio" 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -quiet -workspace Aerio.xcworkspace -scheme WolvesTV-iOS -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/aerio" 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO build
       - name: Measure the native source clock and interruption
         if: ${{ inputs.clock_only }}
         run: |

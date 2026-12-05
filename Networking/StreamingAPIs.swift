@@ -1495,7 +1495,23 @@ struct XtreamCodesAPI {
         do {
             let (data, response) = try await loggedData(from: url)
             try validate(response: response)
-            let decoded = try decode(XtreamEPGResponse.self, from: data)
+            var decoded = try decode(XtreamEPGResponse.self, from: data)
+            let now = Date().timeIntervalSince1970
+            if !decoded.epgListings.isEmpty && decoded.epgListings.allSatisfy({ item in
+                guard let stop = item.stopTimestamp else { return false }
+                return stop <= now
+            }) {
+                let fullURL = try buildURL(path: "/player_api.php", params: [
+                    "action": "get_simple_data_table", "stream_id": streamID
+                ])
+                let (fullData, fullResponse) = try await loggedData(from: fullURL)
+                try validate(response: fullResponse)
+                let full = try decode(XtreamEPGResponse.self, from: fullData)
+                decoded = XtreamEPGResponse(epgListings: Array(full.epgListings
+                    .filter { ($0.stopTimestamp ?? .greatestFiniteMagnitude) > now }
+                    .sorted { $0.start < $1.start }
+                    .prefix(max(1, limit))))
+            }
             await ShortEPGGovernor.shared.recordSuccess(host: host)
             return decoded
         } catch {
@@ -1914,13 +1930,18 @@ struct XtreamEPGItem: Decodable {
     let end: String
     let channelID: String
 
+    let stopTimestamp: TimeInterval?
+
     enum CodingKeys: String, CodingKey {
         case title, description, start, end
         case channelID = "channel_id"
+        case stopTimestamp = "stop_timestamp"
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        stopTimestamp = (try? c.decode(Double.self, forKey: .stopTimestamp))
+            ?? (try? c.decode(String.self, forKey: .stopTimestamp)).flatMap(Double.init)
         // XC protocol Base64-encodes title and description in get_short_epg responses.
         let rawTitle = (try? c.decode(String.self, forKey: .title)) ?? ""
         let rawDesc  = (try? c.decode(String.self, forKey: .description)) ?? ""
