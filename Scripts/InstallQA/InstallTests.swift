@@ -130,11 +130,23 @@ final class InstallTests: XCTestCase {
         }
         // The system displays a disabled Add before loading the icon and name.
         // An OCR match on that button alone can dismiss Safari without installing.
+        let board = springboard
+        let icon = board.icons.matching(NSPredicate(format: "label CONTAINS[c] 'Wolves TV'")).firstMatch
+        let resource = try XCTUnwrap(Bundle(for: InstallTests.self).url(forResource: "WolvesReference", withExtension: "png"))
+        let reference = try XCTUnwrap(UIImage(contentsOfFile: resource.path)?.cgImage)
+        func installedIconIsVisible() -> Bool {
+            if board.state == .runningForeground && icon.exists && icon.isHittable { return true }
+            // Safari may retain its confirmation controls after SpringBoard displays the new icon.
+            // Require a Home Screen landmark as well as this app's artwork.
+            guard visibleWords(["fitness", "watch", "contacts", "files", "utilities", "app library"], owner: board) != nil,
+                  let screen = XCUIScreen.main.screenshot().image.cgImage else { return false }
+            return IconLocator.center(in: screen, reference: reference) != nil
+        }
         let deadline = Date().addingTimeInterval(145)
         var lastTap: Date?
         var confirmed = false
         while Date() < deadline {
-            if lastTap != nil && !confirmationVisible() {
+            if installedIconIsVisible() || (lastTap != nil && !confirmationVisible()) {
                 confirmed = true
                 break
             }
@@ -163,16 +175,12 @@ final class InstallTests: XCTestCase {
             add(attachment)
         }
         XCTAssertTrue(confirmed, "The populated Wolves TV installation sheet did not confirm and close")
-        if safari.state == .runningForeground { XCUIDevice.shared.press(.home) }
-        let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let icon = board.icons.matching(NSPredicate(format: "label CONTAINS[c] 'Wolves TV'")).firstMatch
-        let resource = try XCTUnwrap(Bundle(for: InstallTests.self).url(forResource: "WolvesReference", withExtension: "png"))
-        let reference = try XCTUnwrap(UIImage(contentsOfFile: resource.path)?.cgImage)
+        if !installedIconIsVisible() && safari.state == .runningForeground { XCUIDevice.shared.press(.home) }
         var launched = false
         // Use SpringBoard coordinates after leaving Safari. Wait for the Home
         // Screen to settle before moving to another page.
         for page in 0..<3 {
-            if board.state != .runningForeground {
+            if board.state != .runningForeground && !installedIconIsVisible() {
                 XCUIDevice.shared.press(.home)
                 _ = board.wait(for: .runningForeground, timeout: 8)
             }
