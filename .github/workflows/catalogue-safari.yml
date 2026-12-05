@@ -1,0 +1,38 @@
+name: Wolves TV dashboard in Safari
+on:
+  workflow_dispatch:
+  push:
+    branches: [qa/catalogue-layout]
+    paths: ['.github/workflows/catalogue-safari.yml', 'Scripts/safari_dashboard.js', 'Scripts/Fixtures/catalogue-web.enc']
+permissions:
+  contents: read
+jobs:
+  safari:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Open the review website
+        env:
+          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
+        run: |
+          set -eu
+          "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/catalogue-web.enc -out "$RUNNER_TEMP/site.zip" -pass env:QA_SITE_KEY
+          mkdir -p "$RUNNER_TEMP/qa-site"
+          unzip -q "$RUNNER_TEMP/site.zip" -d "$RUNNER_TEMP/qa-site"
+      - name: Play and seek from the Mac Safari dashboard
+        run: python3 Scripts/apple_web_qa.py mac --dashboard
+      - name: Boot an iPhone
+        run: python3 Scripts/boot_web_simulator.py
+      - name: Play and seek from the iPhone Safari dashboard
+        run: python3 Scripts/apple_web_qa.py iphone --dashboard
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dashboard-safari-results
+          path: ${{ runner.temp }}/safari-results/*.json
+          retention-days: 4

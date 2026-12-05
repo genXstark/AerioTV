@@ -174,8 +174,10 @@ class Handler(PlayerHandler):
             self.send_header('Content-Length',str(b-a+1));self.end_headers()
             try: self.wfile.write(data[a:b+1])
             except (BrokenPipeError,ConnectionResetError): pass
+        elif path.startswith('cinema/') and path.endswith('.mp4'):
+            super().do_GET()
         elif path=='qa-driver.js':
-            driver='safari_provider.js' if provider else 'safari_clock.js' if clock else 'safari_fixture.js'
+            driver='safari_dashboard.js' if '--dashboard' in sys.argv else 'safari_provider.js' if provider else 'safari_clock.js' if clock else 'safari_fixture.js'
             self.send((Path('Scripts')/driver).read_bytes(),'application/javascript')
         else:
             file=(site/(path or 'index.html')).resolve()
