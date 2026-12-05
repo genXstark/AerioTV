@@ -2,7 +2,7 @@ name: Windows Chrome web player review
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, qa/catalogue-layout]
     paths:
       - .github/workflows/windows-web-review.yml
       - Scripts/Fixtures/windows-web-review.enc
@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Open the exact portable player and its two review scripts
+      - name: Open the exact portable web player and its catalogue tests
         shell: pwsh
         env:
           QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
@@ -33,18 +33,17 @@ jobs:
           $openssl = Join-Path $env:ProgramFiles 'Git/usr/bin/openssl.exe'
           & $openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/windows-web-review.enc -out $bundle -pass env:QA_SITE_KEY
           if ($LASTEXITCODE) { throw 'Cannot decrypt the review archive' }
-          if ((Get-FileHash $bundle).Hash -ne 'c1cd1446a7e2251b6cbb65ceae522f80a06b1a70841dbdd4f593fdea541c4dfd') { throw 'Review fixture hash failed' }
+          if ((Get-FileHash $bundle).Hash -ne 'd92d080ab6efe646ecb346cf4c0b313f99a344f549da633bd525a3eeef08f7e2') { throw 'Review fixture hash failed' }
           Expand-Archive -LiteralPath $bundle -DestinationPath $root
           $player = Join-Path $root 'portable.zip'
-          if ((Get-FileHash $player).Hash -ne 'd1ccc480139f2ad1e4ca5307917cb479b1a48183037bec9631e8c7b51f3fd8da') { throw 'Portable player hash failed' }
+          if ((Get-FileHash $player).Hash -ne '834ebb8a5870f65d444555137f334f2b3481a6d39691b2351c0bf7b8d3ec1809') { throw 'Portable player hash failed' }
           Expand-Archive -LiteralPath $player -DestinationPath "$root/player"
-          New-Item -ItemType Directory -Path "$root/provider-qa" | Out-Null
       - name: Install the browser review dependencies
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check imageio-ffmpeg==0.6.0
           if ($LASTEXITCODE) { throw 'Media encoder setup failed' }
-          npm.cmd install --prefix "$env:RUNNER_TEMP/wolves-web-review/tests" --ignore-scripts --no-audit --no-fund --no-save playwright@1.65.2
+          npm.cmd install --prefix "$env:RUNNER_TEMP/wolves-web-review/players/web" --ignore-scripts --no-audit --no-fund --no-save playwright@1.65.2
           if ($LASTEXITCODE) { throw 'Browser test setup failed' }
       - name: Exercise the guide, two live channels, a movie and an episode
         shell: bash
@@ -58,18 +57,22 @@ jobs:
           import imageio_ffmpeg
 
           root = Path(os.environ['RUNNER_TEMP']) / 'wolves-web-review'
-          environment = dict(os.environ, WOLVES_FFMPEG=imageio_ffmpeg.get_ffmpeg_exe())
+          tests = root / 'players/web'
+          evidence = root / 'test-results'
+          evidence.mkdir(exist_ok=True)
+          environment = dict(os.environ, WOLVES_FFMPEG=imageio_ffmpeg.get_ffmpeg_exe(),
+                             PYTHONPATH=str(root/'player'), WOLVES_VISUAL_OUTPUT=str(evidence))
+          subprocess.run([sys.executable, 'test_source_media.py'], cwd=tests, env=environment, check=True, timeout=180)
           with subprocess.Popen([sys.executable, 'serve.py', '--desktop', '--port', '0'],
                                 cwd=root / 'player', stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 text=True, env=environment) as server:
               try:
                   port = int(server.stdout.readline())
                   environment['WOLVES_REVIEW_ORIGIN'] = f'http://127.0.0.1:{port}'
-                  for args in [('guide-review.mjs',), ('localhost-check.mjs', 'Demo')]:
-                      subprocess.run(['node', *args], cwd=root / 'tests', env=environment, check=True, timeout=240)
+                  for args in [('dashboard-review.mjs',), ('guide-review.mjs',), ('localhost-check.mjs', 'Demo')]:
+                      subprocess.run(['node', *args], cwd=tests, env=environment, check=True, timeout=240)
               finally:
                   server.communicate(input='\n', timeout=12)
-          evidence = root / 'provider-qa'
           guide = json.loads((evidence / 'Web-time-guide.json').read_text())
           play = json.loads((evidence / 'Demo-localhost.json').read_text())
           if not guide['passed'] or not play['functional'] or len(play['samples']) != 4:
@@ -83,3 +86,8 @@ jobs:
           print('\n'.join(lines))
           Path(os.environ['GITHUB_STEP_SUMMARY']).write_text('\n\n'.join(lines))
           PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-catalogue-results
+          path: ${{ runner.temp }}/wolves-web-review/test-results
