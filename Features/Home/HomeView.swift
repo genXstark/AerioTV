@@ -484,7 +484,8 @@ final class VODStore: ObservableObject {
         let folder = FileManager.default.temporaryDirectory
         let status = folder.appendingPathComponent("qa-catalogue-loaded")
         do {
-            let items = try JSONDecoder().decode([VODDisplayItem].self, from: Data(contentsOf: folder.appendingPathComponent("qa-catalogue.json")))
+            let fixture = ProcessInfo.processInfo.environment["PLAYER_QA_CATALOGUE_ITEMS"] ?? ""
+            let items = try JSONDecoder().decode([VODDisplayItem].self, from: Data(fixture.utf8))
             let key = "wolves-layout-fixture"
             catalogKey = key
             for kind in [VODItemType.movie, .series] {

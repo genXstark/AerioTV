@@ -40,7 +40,6 @@ for kind in ['movie','series']:
         items.append(dict(id=kind + str(film['id']),name=label,posterURL=origin+'/'+film['slug']+'.webp',
                           rating='8',releaseYear=str(film['year']),type={kind:{}},
                           serverID='141340AB-C9AE-40A2-9827-0388A0A0BC03'))
-(tmp/'qa-catalogue.json').write_text(json.dumps(items))
 
 def locate(file):
     image = cv2.imread(str(file),cv2.IMREAD_GRAYSCALE)
@@ -64,7 +63,8 @@ def locate(file):
 
 report={'simulator':device['name'],'screens':{}}
 for screen in ['movies','series']:
-    env=dict(os.environ,SIMCTL_CHILD_PLAYER_QA_CATALOGUE=screen)
+    env=dict(os.environ, SIMCTL_CHILD_PLAYER_QA_CATALOGUE=screen,
+             SIMCTL_CHILD_PLAYER_QA_CATALOGUE_ITEMS=json.dumps(items))
     status=tmp/'qa-catalogue-loaded'
     status.unlink(missing_ok=True)
     sim('launch','--terminate-running-process',udid,bundle,env=env)
