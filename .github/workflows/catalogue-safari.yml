@@ -8,7 +8,7 @@ on:
       - 'Scripts/apple_web_qa.py'
       - 'Scripts/boot_web_simulator.py'
       - 'Scripts/safari_dashboard.js'
-      - 'Scripts/Fixtures/catalogue-web.enc'
+      - 'Scripts/Fixtures/windows-web-review.enc'
 permissions:
   contents: read
 jobs:
@@ -21,19 +21,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Open the review website
+      - name: Open the tested portable web player and its demo feeds
         env:
           QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
         run: |
           set -eu
-          "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/catalogue-web.enc -out "$RUNNER_TEMP/site.zip" -pass env:QA_SITE_KEY
+          "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/windows-web-review.enc -out "$RUNNER_TEMP/bundle.zip" -pass env:QA_SITE_KEY
+          unzip -p "$RUNNER_TEMP/bundle.zip" portable.zip > "$RUNNER_TEMP/site.zip"
+          echo "01cb2f69ded271b68759cf722aa2a8f88a7a781037b2c9f4f31d15392a4e8bab  $RUNNER_TEMP/site.zip" | shasum -a 256 -c -
           mkdir -p "$RUNNER_TEMP/qa-site"
           unzip -q "$RUNNER_TEMP/site.zip" -d "$RUNNER_TEMP/qa-site"
       - name: Play and seek from the Mac Safari dashboard
         run: python3 Scripts/apple_web_qa.py mac --dashboard
       - name: Boot an iPhone
+        id: simulator
+        if: ${{ !cancelled() }}
         run: python3 Scripts/boot_web_simulator.py
       - name: Play and seek from the iPhone Safari dashboard
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
         run: python3 Scripts/apple_web_qa.py iphone --dashboard
       - uses: actions/upload-artifact@v4
         if: always()

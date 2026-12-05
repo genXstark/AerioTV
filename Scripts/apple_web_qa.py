@@ -240,7 +240,7 @@ class Handler(PlayerHandler):
             self.send_header('Content-Length',str(b-a+1));self.end_headers()
             try: self.wfile.write(data[a:b+1])
             except (BrokenPipeError,ConnectionResetError): pass
-        elif path.startswith('cinema/') and path.endswith('.mp4'):
+        elif path.startswith('demo/') or (path.startswith('cinema/') and path.endswith('.mp4')):
             super().do_GET()
         elif path=='qa-driver.js':
             driver='safari_dashboard.js' if '--dashboard' in sys.argv else 'safari_provider.js' if provider else 'safari_clock.js' if clock else 'safari_fixture.js'
@@ -289,6 +289,7 @@ if clock:
     if not (clock.folder/'clock.m3u8').exists():raise RuntimeError('Timestamp playlist did not start')
 url=f'http://127.0.0.1:{server.server_port}/?check={platform}'
 if provider: url+='#'+token
+elif '--dashboard' in sys.argv: url+='#demo'
 if platform=='mac':
     subprocess.run(['open','-a','Safari',url],check=True)
 else:
