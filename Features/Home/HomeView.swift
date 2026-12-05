@@ -478,6 +478,23 @@ final class VODStore: ObservableObject {
     /// `rowsChanged: false` only where the catalog's rows provably did not
     /// move; a playlist switch, a page write and a sweep's pruning all leave
     /// it `true` so the grids rebuild even when the count happens to match.
+    #if os(iOS) && targetEnvironment(simulator) && DEBUG
+    /// Populate the normal SQLite-backed catalogue for the simulator layout regression.
+    func loadCatalogueFixture() async {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("qa-catalogue.json")
+        guard let data = try? Data(contentsOf: file),
+              let items = try? JSONDecoder().decode([VODDisplayItem].self, from: data) else { return }
+        let key = "wolves-layout-fixture"
+        catalogKey = key
+        for kind in [VODItemType.movie, .series] {
+            let group = items.filter { $0.type == kind }
+            _ = await catalog.writePage(group, playlistKey: key, kind: kind, generation: 1)
+            if kind == .movie { publishMovieCount(group.count, "layout test") }
+            else { publishSeriesCount(group.count, "layout test") }
+        }
+    }
+    #endif
+
     private func publishMovieCount(_ total: Int, _ why: String, rowsChanged: Bool = true) {
         let countChanged = moviesCount != total
         guard countChanged || rowsChanged else { return }

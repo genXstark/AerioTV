@@ -1,0 +1,48 @@
+name: Wolves TV iPhone catalogue layout
+on:
+  workflow_dispatch:
+  push:
+    branches: [qa/catalogue-layout]
+    paths:
+      - '.github/workflows/catalogue-layout.yml'
+      - 'App/AerioApp.swift'
+      - 'Features/Home/HomeView.swift'
+      - 'Features/VOD/**'
+      - 'Scripts/catalogue_layout_qa.py'
+      - 'Scripts/Fixtures/catalogue/**' 
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: macos-26
+    timeout-minutes: 55
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare the Wolves TV simulator app
+        env:
+          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
+        run: |
+          set -eu
+          test -n "$QA_SITE_KEY" || { echo "The review fixture key is required"; exit 1; }
+          "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/web-qa.enc -pass env:QA_SITE_KEY | python3 -c 'import io,os,sys,zipfile,pathlib; z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); pathlib.Path(os.environ["RUNNER_TEMP"],"wolvestv.png").write_bytes(z.read("site/icons/Icon-512.png"))'
+          python3 Scripts/prepare_native_preview.py . "$RUNNER_TEMP/wolvestv.png"
+      - name: Build the iPhone simulator app
+        run: |
+          set -eu
+          pod install
+          xcodebuild -quiet -workspace Aerio.xcworkspace -scheme WolvesTV-iOS -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/aerio" 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO build
+      - name: Measure posters on both native catalogue screens
+        run: |
+          python3 -m venv "$RUNNER_TEMP/image-check"
+          "$RUNNER_TEMP/image-check/bin/pip" -q install opencv-python-headless
+          WOLVES_TEST_POSTERS="$PWD/Scripts/Fixtures/catalogue" "$RUNNER_TEMP/image-check/bin/python" Scripts/catalogue_layout_qa.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-catalogue-layout
+          path: ${{ runner.temp }}/catalogue-proof/
+          retention-days: 4

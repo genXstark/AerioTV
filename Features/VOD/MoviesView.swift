@@ -1690,14 +1690,6 @@ struct MoviesView: View {
                     // header with the field is never re-created mid-typing.
                     Group {
                         VStack(alignment: .leading, spacing: sectionSpacing) {
-                            #if os(iOS)
-                            if UIDevice.current.userInterfaceIdiom == .phone {
-                                // Header at DVR's height: measured 131 vs 104
-                                // (2026-09-09), so 22 pt of spacer and the
-                                // scroll view's implicit spacing come off.
-                                Color.clear.frame(height: 3)
-                            }
-                            #endif
                             // Continue Watching IS the hero: one page per title
                             // in progress (Logan 2026-09-03), so the separate
                             // poster row is gone from this tab.

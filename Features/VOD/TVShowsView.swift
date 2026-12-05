@@ -590,7 +590,13 @@ struct TVShowsView: View {
                             showsGrid(searchShows)
                         }
                     }
+                    #if os(iOS)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 16)
+                    #else
                     .padding(16)
+                    #endif
                     #if os(tvOS)
                     // Last row's title and year must clear the bottom edge.
                     .padding(.bottom, tvPosterGridBottomInset)

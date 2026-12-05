@@ -622,7 +622,12 @@ struct AerioApp: App {
         WindowGroup {
             Group {
                 #if os(iOS) && targetEnvironment(simulator) && DEBUG
-                if ProcessInfo.processInfo.environment["PLAYER_QA_LIBRARY"] != nil {
+                if let section = ProcessInfo.processInfo.environment["PLAYER_QA_CATALOGUE"] {
+                    OnDemandView(vodStore: VODStore.shared, isPlaying: .constant(false),
+                                 isDetailPushed: .constant(false), popRequested: .constant(false),
+                                 initialSegment: section == "series" ? 1 : 0)
+                        .task { await VODStore.shared.loadCatalogueFixture() }
+                } else if ProcessInfo.processInfo.environment["PLAYER_QA_LIBRARY"] != nil {
                     Color.black.task { await SimulatorPlaybackProbe.checkLibrary() }
                 } else if let raw = ProcessInfo.processInfo.environment["PLAYER_QA_STREAM"], let url = URL(string: raw) {
                     SimulatorPlaybackProbe(url: url)

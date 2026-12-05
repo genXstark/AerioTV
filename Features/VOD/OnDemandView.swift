@@ -11,7 +11,16 @@ struct OnDemandView: View {
     @Binding var isDetailPushed: Bool
     @Binding var popRequested: Bool
 
-    @State private var segment = 0 // 0 = Movies, 1 = Series
+    @State private var segment: Int
+
+    init(vodStore: VODStore, isPlaying: Binding<Bool>, isDetailPushed: Binding<Bool>,
+         popRequested: Binding<Bool>, initialSegment: Int = 0) {
+        self.vodStore = vodStore
+        _isPlaying = isPlaying
+        _isDetailPushed = isDetailPushed
+        _popRequested = popRequested
+        _segment = State(initialValue: initialSegment)
+    }
 
     #if os(iOS)
     /// Used (together with `UIDevice.userInterfaceIdiom`) to detect
