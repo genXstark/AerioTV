@@ -2519,16 +2519,31 @@ enum RewindExitSweep {
 #if os(iOS) && targetEnvironment(simulator) && DEBUG
 private struct SimulatorCatalogueRoot: View {
     let section: String
+    @Environment(\.modelContext) private var modelContext
     @State private var ready = false
 
     var body: some View {
-        if ready {
+        if ready && section == "live" {
+            NavigationStack { ChannelListView() }
+                .environmentObject(ChannelStore.shared)
+                .environmentObject(FavoritesStore.shared)
+                .environmentObject(NowPlayingManager.shared)
+        } else if ready {
             OnDemandView(vodStore: VODStore.shared, isPlaying: .constant(false),
                          isDetailPushed: .constant(false), popRequested: .constant(false),
                          initialSegment: section == "series" ? 1 : 0)
         } else {
             ProgressView().task {
-                await VODStore.shared.loadCatalogueFixture()
+                if section == "live" {
+                    guard let raw = ProcessInfo.processInfo.environment["PLAYER_QA_PLAYLIST"],
+                          URL(string: raw)?.host == "127.0.0.1" else { return }
+                    let server = ServerConnection(name: "Local test channels", type: .m3uPlaylist, baseURL: raw)
+                    modelContext.insert(server)
+                    try? modelContext.save()
+                    await ChannelStore.shared.reloadChannelsAndWait(servers: [server])
+                } else {
+                    await VODStore.shared.loadCatalogueFixture()
+                }
                 ready = true
             }
         }

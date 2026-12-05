@@ -281,6 +281,8 @@ struct PhoneMediaPage: View {
             HStack(alignment: .center, spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(headerTitle)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                         .scaledFont(.headlineSmall)
                         .foregroundColor(.textPrimary)
                     Text("\(headerCount)")
@@ -438,6 +440,7 @@ struct PhoneMediaPage: View {
         }
         .tint(Color.accentPrimary)
         .accessibilityIdentifier("vod-categories")
+        .accessibilityValue(selectedPill.wrappedValue ?? "All titles")
         .padding(.horizontal, 16)
         .sheet(isPresented: $categoriesPresented) {
             NavigationStack {

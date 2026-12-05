@@ -16,7 +16,21 @@ proof = root / 'catalogue-proof'
 proof.mkdir(exist_ok=True)
 media = Path(os.environ['WOLVES_TEST_POSTERS'])
 films = json.loads((media / 'films.json').read_text())
-server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(media)))
+class CatalogueServer(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != '/groups.m3u':
+            return super().do_GET()
+        content = ['#EXTM3U']
+        for group, channel in [('Local news','Test newsroom'),('Sports','Test stadium')]:
+            content.extend([f'#EXTINF:-1 group-title="{group}",{channel}', f'http://127.0.0.1:{self.server.server_port}/{group[:2]}.ts'])
+        playlist = ('\n'.join(content)+'\n').encode()
+        self.send_response(200)
+        self.send_header('Content-Type','application/x-mpegurl')
+        self.send_header('Content-Length',str(len(playlist)))
+        self.end_headers()
+        self.wfile.write(playlist)
+
+server = ThreadingHTTPServer(('127.0.0.1', 0), partial(CatalogueServer, directory=str(media)))
 threading.Thread(target=server.serve_forever, daemon=True).start()
 origin = 'http://127.0.0.1:' + str(server.server_port)
 
@@ -121,4 +135,26 @@ for screen in ['movies','series']:
     assert len(restored)>=5, 'Clearing the filter did not restore the library'
     report.setdefault('categories', {})[screen] = dict(label=title, choices=2, filtered=sorted(selected), restored=len(restored))
     (proof/'geometry.json').write_text(json.dumps(report,indent=2))
+env=dict(os.environ, SIMCTL_CHILD_PLAYER_QA_CATALOGUE='live', SIMCTL_CHILD_PLAYER_QA_PLAYLIST=origin+'/groups.m3u')
+sim('launch','--terminate-running-process',udid,bundle,env=env)
+def live_state(contains, excludes=()):
+    deadline = time.monotonic()+35
+    tree = ''
+    while time.monotonic()<deadline:
+        tree = subprocess.check_output(['axe','describe-ui','--udid',udid],text=True,timeout=25)
+        if all(label in tree for label in contains) and not any(label in tree for label in excludes):return
+        time.sleep(.6)
+    (proof/'live-accessibility.json').write_text(tree)
+    raise AssertionError('Expected live category or channel was missing')
+live_state(['Channel categories'])
+tap('--label','Channel categories')
+live_state(['Local news','Sports'])
+sim('io',udid,'screenshot',str(proof/'channel-categories.png'),stderr=subprocess.DEVNULL)
+tap('--label','Sports')
+live_state(['Test stadium'],['Test newsroom'])
+tap('--label','Channel categories')
+tap('--label','Local news')
+live_state(['Test newsroom'],['Test stadium'])
+report['categories']['live']=dict(label='Channel categories',choices=2,filtered=['Sports','Local news'])
+(proof/'geometry.json').write_text(json.dumps(report,indent=2))
 server.shutdown()
