@@ -43,6 +43,11 @@
     }catch{metrics.failed=true;metrics.media_error=video.error?.code||0}
     finally{
       metrics.ready_state=video.readyState;metrics.width=video.videoWidth;metrics.height=video.videoHeight;
+      const bounds=video.getBoundingClientRect();
+      metrics.paused=video.paused;metrics.ended=video.ended;metrics.document_visible=!document.hidden;
+      metrics.picture_in_view=bounds.bottom>0 && bounds.top<innerHeight;
+      metrics.final_source=video.currentSrc.startsWith('blob:')?'managed':
+        (video.currentSrc.includes('/_local/media/')?'local native':'direct');
       metrics.buffered_ahead_s=0;
       for(let n=0;n<video.buffered.length;n++){
         if(video.buffered.start(n)<=video.currentTime && video.buffered.end(n)>=video.currentTime)
