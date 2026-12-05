@@ -24,7 +24,14 @@ jobs:
           set -eu
           pod install
           xcodebuild -quiet -workspace Aerio.xcworkspace -scheme WolvesTV-tvOS -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO build
-      - name: Run Siri Remote source selection and cold-start stability
+      - name: Generate a local video with measurable picture changes
+        run: |
+          set -eu
+          command -v ffmpeg || brew install ffmpeg
+          mkdir -p "$RUNNER_TEMP/remote-signal"
+          cd "$RUNNER_TEMP/remote-signal"
+          ffmpeg -nostdin -loglevel error -f lavfi -i "nullsrc=size=426x240:rate=24,geq=lum='128+80*sin(2*PI*T/2.3)':cb=105:cr=145" -f lavfi -i anullsrc=r=48000:cl=stereo -t 100 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 24 -sc_threshold 0 -c:a aac -f hls -hls_time 1 -hls_list_size 0 -hls_playlist_type vod signal.m3u8
+      - name: Run Siri Remote selection, playback controls and cold-start stability
         run: |
           set -eu
           device() {
@@ -35,4 +42,8 @@ jobs:
           test -n "$id"
           xcrun simctl boot "$id" || true
           xcrun simctl bootstatus "$id" -b
-          xcodebuild -quiet -workspace Aerio.xcworkspace -scheme WolvesTV-tvOS -destination "platform=tvOS Simulator,id=$id" -parallel-testing-enabled NO -only-testing:AerioTVUITests/AerioTVUITests/testColdStartSelectMash -only-testing:AerioTVUITests/AerioTVUITests/testSiriRemoteOpensBothPlaylistForms 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO test
+          python3 -m http.server 18796 --bind 127.0.0.1 --directory "$RUNNER_TEMP/remote-signal" >"$RUNNER_TEMP/remote-fixture.log" 2>&1 &
+          fixture_pid=$!
+          trap 'kill "$fixture_pid" 2>/dev/null || true' EXIT
+          curl --retry 5 --retry-connrefused --silent --fail http://127.0.0.1:18796/signal.m3u8 > /dev/null
+          xcodebuild -quiet -workspace Aerio.xcworkspace -scheme WolvesTV-tvOS -destination "platform=tvOS Simulator,id=$id" -parallel-testing-enabled NO -only-testing:AerioTVUITests/AerioTVUITests/testColdStartSelectMash -only-testing:AerioTVUITests/AerioTVUITests/testSiriRemoteOpensBothPlaylistForms -only-testing:AerioTVUITests/AerioTVUITests/testSiriRemotePausesAndResumesRenderedVideo 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO test

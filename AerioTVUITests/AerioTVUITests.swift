@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// tvOS 27 beta crash-repro harness. LOCAL ONLY, not committed (matches the
 /// AerioUITests iOS precedent). Cold-launches the app and hammers the Siri
@@ -296,6 +297,58 @@ final class AerioTVUITests: XCTestCase {
         remote.press(.menu)
         XCTAssertTrue(button("Connect a Server").waitForExistence(timeout: 12), app.debugDescription)
         XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    func testSiriRemotePausesAndResumesRenderedVideo() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AerioFadeProbeURL", "http://127.0.0.1:18796/signal.m3u8"]
+        app.launch()
+        defer { app.terminate() }
+
+        // The fixture varies the brightness of the whole picture. Sample away from
+        // the transport buttons so the remote interface alone cannot look like playback.
+        func brightness() throws -> Int {
+            let screen = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
+            let width = CGFloat(screen.width), height = CGFloat(screen.height)
+            let rect = CGRect(x: width * 0.33, y: height * 0.36,
+                              width: width * 0.34, height: height * 0.14).integral
+            let crop = try XCTUnwrap(screen.cropping(to: rect))
+            var grey = [UInt8](repeating: 0, count: 16)
+            try grey.withUnsafeMutableBytes { bytes in
+                let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 4, height: 4,
+                    bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceGray(),
+                    bitmapInfo: CGImageAlphaInfo.none.rawValue))
+                context.draw(crop, in: CGRect(x: 0, y: 0, width: 4, height: 4))
+            }
+            return grey.map(Int.init).reduce(0, +) / grey.count
+        }
+
+        func variation() throws -> Int {
+            var values: [Int] = []
+            for _ in 0..<7 {
+                values.append(try brightness())
+                pause(0.26)
+            }
+            return (values.max() ?? 0) - (values.min() ?? 0)
+        }
+
+        var startVariation = 0
+        let deadline = Date().addingTimeInterval(25)
+        repeat { startVariation = try variation() }
+        while startVariation < 40 && Date() < deadline
+        XCTAssertGreaterThanOrEqual(startVariation, 40, "The generated video must be visibly playing.")
+
+        XCUIRemote.shared.press(.playPause)
+        pause(3)
+        let pausedVariation = try variation()
+        XCTAssertLessThanOrEqual(pausedVariation, 10, "The picture must stay still after Pause.")
+
+        XCUIRemote.shared.press(.playPause)
+        pause(1)
+        let resumedVariation = try variation()
+        XCTAssertGreaterThanOrEqual(resumedVariation, 40, "The picture must move again after Play.")
+        XCTAssertEqual(app.state, .runningForeground)
+        print("Siri Remote picture variation before/pause/resume", startVariation, pausedVariation, resumedVariation)
     }
 
     func testColdStartSelectMash() throws {
