@@ -234,21 +234,37 @@ else:
 # Record the simulator's actual picture. Periodic stills avoid interference between
 # simctl's screen recorder and WebKit frame callbacks on the shared Intel runner.
 capture_stop=threading.Event()
-capture_dir=Path(os.environ['RUNNER_TEMP'])/'web-capture'
+capture_dir=Path(os.environ['RUNNER_TEMP'])/('web-capture-'+platform)
 capture_times=[]
 def capture():
     capture_dir.mkdir(exist_ok=True)
     while not capture_stop.is_set():
         frame=capture_dir/f'frame-{len(capture_times):04}.png'
         try:
-            proc=subprocess.run(sim+['io',udid,'screenshot',str(frame)],capture_output=True,timeout=18)
+            cmd=sim+['io',udid,'screenshot',str(frame)] if platform=='iphone' else ['/usr/sbin/screencapture','-x',str(frame)]
+            proc=subprocess.run(cmd,capture_output=True,timeout=18)
             if proc.returncode==0 and frame.is_file():
                 capture_times.append((time.monotonic(),frame))
         except subprocess.TimeoutExpired:
             pass
         capture_stop.wait(1)
 capture_thread=None
-if platform=='iphone' and '--capture' in sys.argv:
+desktop_recorder=None
+record_review='--capture' in sys.argv and not provider and not clock
+if record_review and platform=='mac':
+    device=None
+    try:
+        listed=subprocess.run(['ffmpeg','-hide_banner','-f','avfoundation','-list_devices','true','-i',''],
+                              capture_output=True,text=True,timeout=12)
+        device=re.search(r'\[(\d+)\] Capture screen 0',listed.stderr)
+    except subprocess.TimeoutExpired:
+        pass
+    if device:
+        desktop_recorder=subprocess.Popen(['ffmpeg','-loglevel','error','-y','-f','avfoundation','-framerate','15',
+            '-i',device[1]+':none','-vf',"scale='min(1280,iw)':-2",'-an','-pix_fmt','yuv420p',
+            '-c:v','libx264','-threads','2','-preset','ultrafast','-movflags','+faststart',str(out/'mac-safari.mp4')],
+            stdin=subprocess.PIPE,stdout=subprocess.DEVNULL)
+if record_review:
     capture_thread=threading.Thread(target=capture,daemon=True)
     capture_thread.start()
 recorder_ready.set()
@@ -270,12 +286,20 @@ if provider:
     with relay_metric_lock:
         result['relay_delivery']={kind:values.copy() for kind,values in relay_delivery.items()}
 print(json.dumps(result),flush=True)
-(out/(platform+(f'-provider-{provider}' if provider else '-clock' if clock else '')+'.json')).write_text(json.dumps(result,indent=2))
+if desktop_recorder:
+    try:
+        desktop_recorder.communicate(b'q\n',timeout=15)
+    except subprocess.TimeoutExpired:
+        desktop_recorder.kill()
+        desktop_recorder.wait()
+    movie=out/'mac-safari.mp4'
+    if movie.exists() and (desktop_recorder.returncode or movie.stat().st_size<30000):
+        movie.unlink()
 if capture_thread:
     capture_stop.set()
     capture_thread.join(20)
-    print('Captured simulator screenshots:', len(capture_times), flush=True)
-    if len(capture_times)>=3:
+    print('Captured review screenshots:', len(capture_times), flush=True)
+    if len(capture_times)>=3 and not (platform=='mac' and (out/'mac-safari.mp4').exists()):
         concat=capture_dir/'frames.txt'
         timeline=[]
         for (a,frame),(b,_) in zip(capture_times,capture_times[1:]):
@@ -283,8 +307,12 @@ if capture_thread:
         timeline.append(f"file '{capture_times[-1][1].name}'")
         concat.write_text('\n'.join(timeline)+'\n')
         subprocess.run(['ffmpeg','-v','error','-y','-f','concat','-safe','0','-i',str(concat),
-            '-vf','scale=360:-2','-pix_fmt','yuv420p','-c:v','libx264','-movflags','+faststart',
-            str(out/'iphone-sampled-walkthrough.mp4')],check=True)
+            '-vf',('scale=360:-2' if platform=='iphone' else "scale='min(1280,iw)':-2"),
+            '-pix_fmt','yuv420p','-c:v','libx264','-movflags','+faststart',
+            str(out/(platform+'-sampled-walkthrough.mp4'))],check=True)
+if record_review and not any((out/name).is_file() for name in (platform+'-sampled-walkthrough.mp4',platform+'-safari.mp4')):
+    result['failed_stage']='record the generated demo'
+(out/(platform+(f'-provider-{provider}' if provider else '-clock' if clock else '')+'.json')).write_text(json.dumps(result,indent=2))
 for key in list(server.media.streams):
     server.media.close(key)
 server.shutdown()

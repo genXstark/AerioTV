@@ -52,7 +52,7 @@ jobs:
         run: command -v ffmpeg || brew install ffmpeg
       - name: macOS Safari
         if: ${{ !inputs.providers }}
-        run: python3 Scripts/apple_web_qa.py mac
+        run: python3 Scripts/apple_web_qa.py mac ${{ !inputs.clock && '--capture' || '' }}
       - name: Measure macOS source-to-screen delay and recovery
         if: ${{ !cancelled() && !inputs.providers && inputs.clock }}
         run: python3 Scripts/apple_web_qa.py mac --clock
@@ -74,7 +74,7 @@ jobs:
         run: python3 Scripts/boot_web_simulator.py
       - name: iPhone Safari
         if: ${{ !cancelled() && steps.simulator.outcome == 'success' && !inputs.providers }}
-        run: python3 Scripts/apple_web_qa.py iphone
+        run: python3 Scripts/apple_web_qa.py iphone ${{ !inputs.clock && '--capture' || '' }}
       - name: Measure iPhone source-to-screen delay and recovery
         if: ${{ !cancelled() && steps.simulator.outcome == 'success' && !inputs.providers && inputs.clock }}
         run: python3 Scripts/apple_web_qa.py iphone --clock
