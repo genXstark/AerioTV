@@ -9,6 +9,13 @@
   async function measure(kind,button){
     const metrics={kind},start=performance.now();
     result.samples.push(metrics);
+    const events=[];
+    const record=event=>{
+      if(events.length<50)events.push({event:event.type,at_ms:Math.round(performance.now()-start),
+        time_s:+video.currentTime.toFixed(2),ready:video.readyState,paused:video.paused});
+    };
+    const names=['loadstart','loadedmetadata','play','playing','pause','waiting','stalled','seeking','seeked','ended','error'];
+    names.forEach(name=>video.addEventListener(name,record));
     let firstPicture=null;
     try{
       video.muted=true;video.playsInline=true;button.click();
@@ -42,6 +49,8 @@
       if(frames<10||metrics.media_seconds<(kind==='live'?27:10))metrics.failed=true;
     }catch{metrics.failed=true;metrics.media_error=video.error?.code||0}
     finally{
+      names.forEach(name=>video.removeEventListener(name,record));
+      metrics.events=events;
       metrics.ready_state=video.readyState;metrics.width=video.videoWidth;metrics.height=video.videoHeight;
       const bounds=video.getBoundingClientRect();
       metrics.paused=video.paused;metrics.ended=video.ended;metrics.document_visible=!document.hidden;

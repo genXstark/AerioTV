@@ -27,10 +27,10 @@ jobs:
           persist-credentials: false
       - name: Prepare the Wolves TV simulator app
         env:
-          QA_CASES: ${{ secrets.QA_CASES }}
+          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
         run: |
           set -eu
-          export QA_SITE_KEY="$(python3 -c 'import json,os; print(json.loads(os.environ["QA_CASES"])[0]["site_key"])')"
+          test -n "$QA_SITE_KEY" || { echo "The review fixture key is required"; exit 1; }
           "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/web-qa.enc -pass env:QA_SITE_KEY | python3 -c 'import io,os,sys,zipfile,pathlib; z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); pathlib.Path(os.environ["RUNNER_TEMP"],"wolvestv.png").write_bytes(z.read("site/icons/Icon-512.png"))'
           python3 Scripts/prepare_native_preview.py . "$RUNNER_TEMP/wolvestv.png"
       - name: Build Wolves TV for the simulator

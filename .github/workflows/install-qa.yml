@@ -20,12 +20,12 @@ jobs:
           persist-credentials: false
       - name: Prepare local review build
         env:
-          QA_CASES: ${{ secrets.QA_CASES }}
+          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
         run: |
           set -eu
-          export QA_SITE_KEY="$(python3 -c 'import json,os; print(json.loads(os.environ["QA_CASES"])[0]["site_key"])')"
+          test -n "$QA_SITE_KEY" || { echo "The review fixture key is required"; exit 1; }
           "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/web-qa.enc -out "$RUNNER_TEMP/qa-site.zip" -pass env:QA_SITE_KEY
-          echo "bbc8b7e86820d06896b0d28b935d8284c64ea8a1e928b23627a7d3f0ffcf9305  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
+          echo "5297774bb80185bc6965691032c2e6696fa7fc65439a196492e4fcad30377027  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
           python3 - <<'PY'
           import os, zipfile
           from pathlib import Path
