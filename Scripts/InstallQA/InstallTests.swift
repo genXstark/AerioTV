@@ -116,19 +116,32 @@ final class InstallTests: XCTestCase {
         if standalone.exists && standalone.isHittable && standalone.value as? String == "0" { standalone.tap() }
         let addButton = safari.buttons["Add"].firstMatch
         let systemAdd = springboard.buttons["Add"].firstMatch
-        func enabled(_ button: XCUIElement) -> Bool { visible(button) && button.isEnabled }
+        func confirmationFrame(_ button: XCUIElement) -> Bool {
+            guard button.exists, button.isEnabled else { return false }
+            let frame = button.frame.intersection(safari.frame)
+            return !frame.isNull && frame.width > 1 && frame.height > 1
+        }
         let addDeadline = Date().addingTimeInterval(65)
-        while !enabled(addButton) && !enabled(systemAdd) && Date() < addDeadline {
+        var tappedConfirmation = false
+        while !tappedConfirmation && Date() < addDeadline {
+            if let confirm = [addButton, systemAdd].first(where: confirmationFrame) {
+                tapFrame(confirm)
+                tappedConfirmation = true
+                break
+            }
+            if let add = visibleWords(["add"], above: 0.6) {
+                add.tap()
+                tappedConfirmation = true
+                break
+            }
             Thread.sleep(forTimeInterval: 0.5)
         }
-        XCTAssertTrue(enabled(addButton) || enabled(systemAdd), "The Add confirmation did not become enabled")
-        let confirm = enabled(addButton) ? addButton : systemAdd
-        tapFrame(confirm)
+        XCTAssertTrue(tappedConfirmation, "The system did not show the Add confirmation")
         let dismissDeadline = Date().addingTimeInterval(50)
-        while visible(confirm) && Date() < dismissDeadline {
+        while (confirmationFrame(addButton) || confirmationFrame(systemAdd)) && Date() < dismissDeadline {
             Thread.sleep(forTimeInterval: 0.5)
         }
-        XCTAssertFalse(visible(confirm), "Add to Home Screen was still on screen after confirmation")
+        XCTAssertFalse(confirmationFrame(addButton) || confirmationFrame(systemAdd), "Add to Home Screen was still on screen after confirmation")
         if safari.state == .runningForeground { XCUIDevice.shared.press(.home) }
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let icon = board.icons.matching(NSPredicate(format: "label CONTAINS[c] 'Wolves TV'")).firstMatch
