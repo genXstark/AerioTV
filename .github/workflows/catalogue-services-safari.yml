@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [qa/catalogue-layout]
-    paths: ['.github/workflows/catalogue-services-safari.yml']
+    paths: ['.github/workflows/catalogue-services-safari.yml', 'Scripts/safari_provider.js', 'Scripts/Fixtures/catalogue-web.enc']
 concurrency:
   group: wolves-review-provider-slots
   cancel-in-progress: false

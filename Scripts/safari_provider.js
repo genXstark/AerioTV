@@ -6,21 +6,16 @@
   }
   function search(term){$('#search').value=term;$('#search').dispatchEvent(new Event('input'))}
   const result={platform:new URLSearchParams(location.search).get('check'),samples:[]}, video=$('video');
-  // Retain only the action, status and timing. Request URLs and account data are private.
-  const fetchResource=window.fetch.bind(window);
-  const catalogActions=new Set(['get_live_streams','get_vod_streams','get_series','get_series_info']);
-  result.catalogue_requests=[];
-  window.fetch=async(input,init)=>{
-    if(input!=='/_local/catalog' || typeof init?.body!=='string')return fetchResource(input,init);
-    const {action}=JSON.parse(init.body).params;
-    if(!catalogActions.has(action))return fetchResource(input,init);
+  result.library_requests=[];
+  const fetchText=getText;
+  getText=async function(url){
+    const action=new URL(url,location.href).searchParams.get('action');
+    if(!['get_vod_streams','get_series','get_series_info'].includes(action))return fetchText(url);
     const request={action},start=performance.now();
-    result.catalogue_requests.push(request);
-    try{
-      const response=await fetchResource(input,init);
-      request.status=response.status;
-      return response;
-    }finally{request.elapsed_ms=Math.round(performance.now()-start)}
+    result.library_requests.push(request);
+    try{const response=await fetchText(url);request.bytes=response.text.length;return response}
+    catch(error){request.status=error.status||0;request.error=error.name;throw error}
+    finally{request.elapsed_ms=Math.round(performance.now()-start)}
   };
   async function measure(kind,button){
     const metrics={kind},start=performance.now();
