@@ -67,6 +67,9 @@ try:
         for sub,name in [('Host','Host.swift'),('Tests','InstallTests.swift')]:
             (root/sub).mkdir()
             (root/sub/name).write_bytes((source/name).read_bytes())
+        if not mac:
+            (root/'Tests/IconLocator.swift').write_bytes((source/'IconLocator.swift').read_bytes())
+            (root/'Tests/WolvesReference.png').write_bytes((temp/'qa-site/site/icons/Icon-192.png').read_bytes())
         spec={'name':'InstallCheck','options':{'bundleIdPrefix':'local.wolves','deploymentTarget':{platform:'14.0' if mac else '17.0'}},
             'settings':{'base':{'SWIFT_VERSION':'5.0','GENERATE_INFOPLIST_FILE':'YES','CODE_SIGN_IDENTITY':'-'}},
             'targets':{'Host':{'type':'application','platform':platform,'sources':['Host']},
