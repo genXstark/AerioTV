@@ -1249,6 +1249,9 @@ struct MultiviewContainerView: View {
         // flips the tile's isPaused, so read it from the progress store:
         // pause shows the chrome and holds it, resume restarts the countdown.
         .task(id: store.audioProgressStoreRevision) {
+            #if os(tvOS)
+            await observeTVPlaybackPause()
+            #else
             guard let ps = store.audioProgressStore else {
                 chromeState.setPausedHold(false)
                 return
@@ -1256,6 +1259,7 @@ struct MultiviewContainerView: View {
             for await paused in ps.$isPaused.removeDuplicates().values {
                 chromeState.setPausedHold(paused && store.tiles.count == 1)
             }
+            #endif
         }
         .onReceive(
             NotificationCenter.default.publisher(for: .multiviewRequestOpenAddSheet)
@@ -1551,6 +1555,20 @@ struct MultiviewContainerView: View {
             }
         }
     }
+
+    #if os(tvOS)
+    @MainActor private func observeTVPlaybackPause() async {
+        guard let progress: PlayerProgressStore = store.audioProgressStore else {
+            chromeState.setPausedHold(false)
+            return
+        }
+        let pauses = progress.$isPaused.removeDuplicates().values
+        for await paused in pauses {
+            let solo = store.tiles.count == 1
+            chromeState.setPausedHold(paused && solo)
+        }
+    }
+    #endif
 
     /// Title for the exit-confirmation dialog. Phrased per tile
     /// count so "Exit multiview?" at N=1 doesn't read as nonsensical
