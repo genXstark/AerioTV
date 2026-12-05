@@ -2398,8 +2398,12 @@ func packetsFor(pid: Int, pes: [UInt8]) -> [[UInt8]] {
            "lan-audio: session line: \(logs.all)")
     // Second segment: CC continues on the audio PID.
     let out2 = [UInt8](rewriter.rewrite(Data(seg)))
-    let cc2 = stride(from: 0, to: out2.count, by: 188).first { (Int(out2[$0 + 1] & 0x1F) << 8 | Int(out2[$0 + 2])) == 0x101 }
-        .map { out2[$0 + 3] & 0x0F }
+    let audioOffset = stride(from: 0, to: out2.count, by: 188).first { offset in
+        let high = Int(out2[offset + 1] & 0x1F) << 8
+        let low = Int(out2[offset + 2])
+        return (high | low) == 0x101
+    }
+    let cc2: UInt8? = audioOffset.map { out2[$0 + 3] & 0x0F }
     expectEq(cc2, 1, "lan-audio: audio CC continues into the next segment")
 
     // Stage: lazy, in order, cached, evicted.
