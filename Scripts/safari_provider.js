@@ -17,11 +17,20 @@
     const names=['loadstart','loadedmetadata','play','playing','pause','waiting','stalled','seeking','seeked','ended','error'];
     names.forEach(name=>video.addEventListener(name,record));
     let firstPicture=null;
+    const observeFirst=()=>{
+      if(metrics.first_frame_ms!==undefined)return;
+      if(firstPicture!==null)video.cancelVideoFrameCallback(firstPicture);
+      firstPicture=video.requestVideoFrameCallback(now=>{metrics.first_frame_ms=Math.round(now-start)});
+    };
+    video.addEventListener('loadedmetadata',observeFirst);
     try{
       video.muted=true;video.playsInline=true;button.click();
-      firstPicture=video.requestVideoFrameCallback(now=>{metrics.first_frame_ms=Math.round(now-start)});
-      await until(()=>video.readyState>=2&&!video.paused&&video.currentTime>0,25000);
-      metrics.ready_ms=Math.round(performance.now()-start);
+      observeFirst();
+      await until(()=>{
+        const playing=video.readyState>=2&&!video.paused&&video.currentTime>0;
+        if(playing && metrics.ready_ms===undefined)metrics.ready_ms=Math.round(performance.now()-start);
+        return playing && metrics.first_frame_ms!==undefined;
+      },25000);
       metrics.compatible_hls=Boolean(localKey);
       metrics.player=engine?'hls.js':'Safari';
       const pos=video.currentTime;
@@ -50,6 +59,7 @@
     }catch{metrics.failed=true;metrics.media_error=video.error?.code||0}
     finally{
       names.forEach(name=>video.removeEventListener(name,record));
+      video.removeEventListener('loadedmetadata',observeFirst);
       metrics.events=events;
       metrics.ready_state=video.readyState;metrics.width=video.videoWidth;metrics.height=video.videoHeight;
       const bounds=video.getBoundingClientRect();
