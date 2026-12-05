@@ -24,6 +24,8 @@
     const inputs=document.querySelectorAll('fieldset input');
     [location.origin,'sample','sample'].forEach((v,i)=>inputs[i].value=v);
     $('#load').click();
+    await wait(()=>!$('#source').open && $('#rows .row'));
+    $('#rows .row').scrollIntoView({block:'center'});
     await wait(()=>$('#rows')?.textContent.includes('Now · Test programme'));
     report.steps.push(stage);
     stage='time grid';
@@ -81,7 +83,14 @@
       } catch { failures.push(kind) }
     }
     if(failures.length)report.failed_stage=failures.join(', ');
-  }catch{report.failed_stage=stage}
+  }catch{
+    report.failed_stage=stage;
+    if(stage==='guide')report.guide_state={
+      rows:document.querySelectorAll('#rows .row').length,
+      visible:!document.hidden, setup_open:$('#source').open,
+      first_row:$('#rows .row')?.textContent?.slice(0,100) || ''
+    };
+  }
   $('video')?.pause();
   await post('result',report);
 })();
