@@ -34,6 +34,25 @@
     stage='return to the dashboard';
     document.getElementById('home').click();
     await until(()=>document.getElementById('screen').hidden);
+    stage='verify the Wolves blue wordmark and category shortcuts';
+    const home=document.getElementById('home');
+    const blue='rgb(81, 169, 255)';
+    if(getComputedStyle(document.querySelector('.tv-mark')).color!==blue ||
+       getComputedStyle(home,'::after').backgroundColor!==blue) throw Error(stage);
+    result.categories={};
+    for(const [section,label,want] of [['movies','Sci-fi',2],['series','Open movie collections',1],['live','Regional channels',1]]) {
+      stage='select '+section+' category';
+      home.click();
+      document.querySelector('[data-category-view="'+section+'"]').click();
+      const options=()=>[...document.querySelectorAll('#category-options button')];
+      await until(()=>options().some(b=>b.firstChild.textContent===label));
+      options().find(b=>b.firstChild.textContent===label).click();
+      await until(()=>document.querySelector('#selected-category').textContent===label &&
+        document.querySelectorAll('#rows .row').length===want);
+      result.categories[section]={selected:label,titles:want};
+    }
+    home.click();
+    result.blueWordmark=true;
     result.passed=true;
   } catch(e) {
     Object.assign(result,{failed_stage:stage,events,time:v.currentTime,duration:v.duration,
