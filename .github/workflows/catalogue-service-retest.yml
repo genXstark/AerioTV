@@ -31,7 +31,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: candidate-simulator-package
-          run-id: 47566465613
+          run-id: 47570113947
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/tested-app
       - name: Open and verify the measured Wolves TV build
@@ -42,7 +42,7 @@ jobs:
           destination="$RUNNER_TEMP/aerio/Build/Products/Debug-iphonesimulator"
           mkdir -p "$destination"
           "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in "$RUNNER_TEMP/tested-app/catalogue-simulator.enc" -out "$RUNNER_TEMP/tested-app.zip" -pass env:QA_SITE_KEY
-          echo "8503b90e9609d263d8b993b292cf58691da0e4c917770ae2d7cd3b10d1e2fb46  $RUNNER_TEMP/tested-app.zip" | shasum -a 256 -c -
+          echo "ed6fc6894506f1adf2f02f0b9a7230a35978bf5a68e79af3f7c266b1b4e3e09d  $RUNNER_TEMP/tested-app.zip" | shasum -a 256 -c -
           ditto -x -k "$RUNNER_TEMP/tested-app.zip" "$destination"
       - name: Retest active, idle service accounts with the native iPhone player
         env:
@@ -74,11 +74,11 @@ jobs:
               _,user,password,_=u.path.strip("/").split("/")
               key=(u.netloc,user)
               if key not in checked:
-                  q=urlencode({"username":unquote(user),"password":unquote(password)})
-                  req=Request(urlunsplit((u.scheme,u.netloc,"/player_api.php",q,"")),headers={"Cache-Control":"no-cache"})
                   checked[key]=False
                   for attempt in range(5):
                       try:
+                          q=urlencode({"username":unquote(user),"password":unquote(password),"_":time.time_ns()})
+                          req=Request(urlunsplit((u.scheme,u.netloc,"/player_api.php",q,"")),headers={"Cache-Control":"no-cache"})
                           with urlopen(req,timeout=12) as r: row=json.load(r)["user_info"]
                           checked[key]=row.get("status")=="Active" and int(row["active_cons"])==0
                       except Exception: pass
