@@ -5,6 +5,7 @@ import mimetypes
 import os
 import plistlib
 import platform as machine
+import re
 import shutil
 import signal
 import secrets
@@ -33,6 +34,8 @@ client = 'Safari'
 started = time.monotonic()
 clock = ClockSignal(Path(os.environ['RUNNER_TEMP'])/('clock-media-'+sys.argv[1]), with_audio=True) if '--clock' in sys.argv else None
 clock_delivery = dict(manifests=0, segments=0, range_requests=0, missing=0)
+relay_delivery = {}
+relay_metric_lock = threading.Lock()
 provider=int(os.environ.get('QA_PROVIDER','0'))
 access=None
 token=secrets.token_urlsafe(32)
@@ -59,8 +62,36 @@ class Handler(PlayerHandler):
     def send(self,data,kind):
         self.reply(200,data,kind)
 
+    def reply(self, status, data=b"", mime="text/plain", extra=None):
+        request = getattr(self, 'media_request', None)
+        if request is not None:
+            kind, playlist, begin = request
+            with relay_metric_lock:
+                row = relay_delivery.setdefault(kind, dict(manifests=0, segments=0, segment_bytes=0,
+                    errors=0, first_playlist_segments=None, first_playlist_wait_ms=None))
+                if status >= 400:
+                    row['errors'] += 1
+                elif playlist:
+                    row['manifests'] += 1
+                    if row['first_playlist_segments'] is None:
+                        row['first_playlist_segments'] = data.count(b'#EXTINF:')
+                        row['first_playlist_wait_ms'] = round((time.monotonic()-begin)*1000)
+                elif self.command == 'GET':
+                    row['segments'] += 1
+                    row['segment_bytes'] += len(data)
+        super().reply(status, data, mime, extra)
+
     def do_GET(self):
+        self.media_request = None
         if self.path.startswith('/_local/'):
+            match = re.fullmatch(r'/_local/media/([\w-]{32})/(stream\.m3u8|s\d+\.ts)',urlsplit(self.path).path)
+            if provider and match:
+                with self.server.media.lock:
+                    stream = self.server.media.streams.get(match[1])
+                    if stream and isinstance(stream.url, str):
+                        kind = urlsplit(stream.url).path.strip('/').split('/')[0]
+                        if kind in ('live','movie','series'):
+                            self.media_request = kind, match[2]=='stream.m3u8', time.monotonic()
             return super().do_GET()
         url=urlsplit(self.path)
         path=url.path.strip('/')
@@ -110,7 +141,6 @@ class Handler(PlayerHandler):
             self.send((fixtures/'hls'/Path(path).name).read_bytes(),'video/mp2t')
         elif path in ('movie/sample/sample/1.mp4','series/sample/sample/3.mp4'):
             data=(fixtures/'motion.mp4').read_bytes()
-            import re
             match=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers.get('Range',''))
             if not match:
                 self.send(data,'video/mp4')
@@ -235,7 +265,10 @@ while platform not in results and time.monotonic()<limit:
 result=results.get(platform,dict(platform=platform,failed_stage='no result from Safari'))
 result['client']=client
 if clock: result['clock_transport']=clock_delivery
-if provider: result['provider']=provider
+if provider:
+    result['provider']=provider
+    with relay_metric_lock:
+        result['relay_delivery']={kind:values.copy() for kind,values in relay_delivery.items()}
 print(json.dumps(result),flush=True)
 (out/(platform+(f'-provider-{provider}' if provider else '-clock' if clock else '')+'.json')).write_text(json.dumps(result,indent=2))
 if capture_thread:
