@@ -5,7 +5,7 @@ on:
       original_accounts:
         description: Test the original Omega and Racoon accounts
         type: boolean
-        default: false
+        default: true
   push:
     branches: [qa/catalogue-layout]
     paths: ['.github/workflows/catalogue-service-retest.yml']
@@ -27,11 +27,11 @@ jobs:
           persist-credentials: false
       - name: Verify recorded-picture measurements
         run: python3 Scripts/test_recorded_picture.py
-      - name: Download the simulator build checked on both library screens
+      - name: Download the exact simulator binary used by the catalogue test
         uses: actions/download-artifact@v4
         with:
-          name: checked-simulator-package
-          run-id: 47554496159
+          name: candidate-simulator-package
+          run-id: 47566465613
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/tested-app
       - name: Open and verify the measured Wolves TV build
@@ -42,11 +42,12 @@ jobs:
           destination="$RUNNER_TEMP/aerio/Build/Products/Debug-iphonesimulator"
           mkdir -p "$destination"
           "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in "$RUNNER_TEMP/tested-app/catalogue-simulator.enc" -out "$RUNNER_TEMP/tested-app.zip" -pass env:QA_SITE_KEY
-          echo "7abd99b9677b1b992b8bfb7b264a83004e3a4e0256cdd2409b3d11935c0fd6fd  $RUNNER_TEMP/tested-app.zip" | shasum -a 256 -c -
+          echo "8503b90e9609d263d8b993b292cf58691da0e4c917770ae2d7cd3b10d1e2fb46  $RUNNER_TEMP/tested-app.zip" | shasum -a 256 -c -
           ditto -x -k "$RUNNER_TEMP/tested-app.zip" "$destination"
       - name: Retest active, idle service accounts with the native iPhone player
         env:
-          QA_CASES: ${{ inputs.original_accounts && secrets.QA_CASES || '' }}
+          QA_ORIGINALS: ${{ github.event_name == 'push' || inputs.original_accounts }}
+          QA_CASES: ${{ (github.event_name == 'push' || inputs.original_accounts) && secrets.QA_CASES || '' }}
           QA_TRIAL_FIXTURE: ${{ secrets.QA_TRIAL_FIXTURE }}
           QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
         run: |
@@ -56,7 +57,8 @@ jobs:
           from urllib.parse import urlsplit, urlunsplit, unquote, urlencode
           from urllib.request import Request, urlopen
           env = dict(os.environ)
-          if env.get("QA_CASES"):
+          if env.pop("QA_ORIGINALS", "").lower() == "true":
+              if not env.get("QA_CASES"): raise SystemExit("Original account fixture unavailable")
               raw=json.loads(env.pop("QA_CASES"))
           else:
               import sys
