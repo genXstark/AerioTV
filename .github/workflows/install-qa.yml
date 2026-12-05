@@ -5,7 +5,7 @@ on:
       apple_silicon:
         description: Use a standard Apple Silicon runner when capacity allows
         type: boolean
-        default: false
+        default: true
 permissions:
   contents: read
 jobs:

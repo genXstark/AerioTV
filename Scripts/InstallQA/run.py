@@ -22,20 +22,20 @@ witness=threading.Event()
 probe=None
 index=temp/'qa-site/site/index.html'
 original=index.read_bytes()
-if not mac:
-    path='/'+secrets.token_urlsafe(16)
-    class Witness(BaseHTTPRequestHandler):
-        def do_GET(self):
-            if self.path==path:
-                witness.set()
-                self.send_response(204)
-            else: self.send_response(404)
-            self.end_headers()
-        def log_message(self,*args): pass
-    probe=ThreadingHTTPServer(('127.0.0.1',0),Witness)
-    threading.Thread(target=probe.serve_forever,daemon=True).start()
-    report=f"<script>if(navigator.standalone || matchMedia('(display-mode: standalone)').matches) new Image().src='http://127.0.0.1:{probe.server_port}{path}'</script>"
-    index.write_bytes(original.replace(b'</body>',report.encode()+b'</body>'))
+path='/'+secrets.token_urlsafe(16)
+class Witness(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path==path:
+            witness.set()
+            self.send_response(204)
+        else: self.send_response(404)
+        self.end_headers()
+    def log_message(self,*args): pass
+probe=ThreadingHTTPServer(('127.0.0.1',0),Witness)
+threading.Thread(target=probe.serve_forever,daemon=True).start()
+condition = "true" if mac else "navigator.standalone || matchMedia('(display-mode: standalone)').matches"
+report=f"<script>if({condition}) new Image().src='http://127.0.0.1:{probe.server_port}{path}'</script>"
+index.write_bytes(original.replace(b'</body>',report.encode()+b'</body>'))
 if mac:
     server=subprocess.Popen(['/bin/sh',str(temp/'qa-site/Start on Mac.command')],start_new_session=True)
     url='http://127.0.0.1:8787/'
@@ -53,6 +53,9 @@ try:
         except OSError:time.sleep(.3)
     else:raise RuntimeError('Review player did not start')
     if mac:
+        run('open','-a','Safari',url)
+        if not witness.wait(45):
+            raise RuntimeError('Safari did not render the player before Add to Dock')
         destination='platform=macOS'
     else:
         sys.path.insert(0, str(source.parent))
