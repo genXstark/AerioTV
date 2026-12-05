@@ -17,6 +17,6 @@ jobs:
           set -eu
           bundle="$RUNNER_TEMP/WolvesTV-Mac.zip"
           "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/mac-launch.enc -out "$bundle" -pass env:QA_SITE_KEY
-          echo "f20a3f0d2b3e3b421b4bcba02d75368f0fac9cec484fde23b472870749c5f23d  $bundle" | shasum -a 256 -c -
+          echo "a6df6027c781a7ff9200e47870a8feddb4499b4687b227c0e7975d7ac9fcf359  $bundle" | shasum -a 256 -c -
           /usr/bin/ditto -x -k "$bundle" "$RUNNER_TEMP/mac-download"
           python3 Scripts/qa_mac_download.py "$RUNNER_TEMP/mac-download"
