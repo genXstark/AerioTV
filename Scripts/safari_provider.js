@@ -55,7 +55,7 @@
       clearInterval(pixelTimer);resume();video.removeEventListener('waiting',wait);video.removeEventListener('playing',resume);video.cancelVideoFrameCallback(id);
       gap=Math.max(gap,performance.now()-prev);
       Object.assign(metrics,{frames,waits,wait_ms:Math.round(waitMs),changed_picture_samples:pixelReadable?changes:null,max_observed_frame_gap_ms:Math.round(gap),media_seconds:+(video.currentTime-pos).toFixed(2)});
-      if(frames<10||metrics.media_seconds<(kind==='live'?27:10))metrics.failed=true;
+      if(frames<10||waits>0||metrics.media_seconds<(kind==='live'?27:10))metrics.failed=true;
     }catch{metrics.failed=true;metrics.media_error=video.error?.code||0}
     finally{
       names.forEach(name=>video.removeEventListener(name,record));
