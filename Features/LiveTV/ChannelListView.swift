@@ -7528,37 +7528,32 @@ struct PhoneGroupDrawer: View {
             // No gesture hint here (Logan 2026-09-18): the tappable pin is
             // self-explanatory. The tvOS sidebar keeps its own hint.
 
-            List {
-                ForEach(order, id: \.self) { token in
-                    PhoneGroupDrawerRow(
-                        token: token,
-                        isSelected: token == selected,
-                        isDefault: token == defaultToken
-                            || (token == "All" && defaultToken.isEmpty),
-                        favoritesToken: favoritesToken,
-                        onSelect: { onSelect(token) },
-                        onSetDefault: { onSetDefault(token) }
-                    )
-                    // Tight rows (Logan 2026-09-05): provider playlists carry
-                    // hundreds of groups, the default List spacing was a
-                    // lot of scrolling.
-                    .listRowInsets(EdgeInsets(top: 0,
-                                              leading: PhoneDrawerMetrics.rowInsetLeading,
-                                              bottom: 0,
-                                              trailing: PhoneDrawerMetrics.rowInsetTrailing))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .moveDisabled(token.hasPrefix("collection:"))
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(order, id: \.self) { token in
+                        PhoneGroupDrawerRow(
+                            token: token,
+                            isSelected: token == selected,
+                            isDefault: token == defaultToken
+                                || (token == "All" && defaultToken.isEmpty),
+                            favoritesToken: favoritesToken,
+                            onSelect: { onSelect(token) },
+                            onSetDefault: { onSetDefault(token) }
+                        )
+                        .padding(.leading, PhoneDrawerMetrics.rowInsetLeading)
+                        .padding(.trailing, PhoneDrawerMetrics.rowInsetTrailing)
+                        .dropDestination(for: String.self) { items, _ in
+                            guard let item = items.first, !item.hasPrefix("collection:"),
+                                  let from = order.firstIndex(of: item),
+                                  let to = order.firstIndex(of: token), from != to else { return false }
+                            order.move(fromOffsets: IndexSet(integer: from), toOffset: from < to ? to + 1 : to)
+                            onReorder(order.filter { !$0.hasPrefix("collection:") })
+                            return true
+                        }
+                    }
                 }
-                .onMove { from, to in
-                    order.move(fromOffsets: from, toOffset: to)
-                    onReorder(order.filter { !$0.hasPrefix("collection:") })
-                }
-                Color.clear.frame(height: 90).listRowBackground(Color.clear).listRowSeparator(.hidden)
+                .padding(.bottom, 90)
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .environment(\.defaultMinListRowHeight, PhoneDrawerMetrics.rowMinHeight)
         }
         .padding(.top, 2)
         .frame(width: fittedWidth)
@@ -7586,13 +7581,7 @@ struct PhoneGroupDrawer: View {
     }
 }
 
-/// One drawer row: the row itself selects the group, and a borderless
-/// thumbtack button at the trailing edge sets or clears the default Live TV
-/// group without selecting the row or closing the drawer.
-///
-/// No long press here (Logan 2026-09-18): it collided with the List's own
-/// hold-and-drag reorder, so a reorder also pinned the moved group. The row
-/// is back to the plain Button it shipped as, and `.onMove` is untouched.
+/// Selecting a category closes the drawer. Its separate pin keeps it open.
 private struct PhoneGroupDrawerRow: View {
     /// Re-renders on a live theme change (sync apply, profile switch); the Color tokens read ThemeManager.shared directly.
     @ObservedObject private var themeLive = ThemeManager.shared
@@ -7603,32 +7592,41 @@ private struct PhoneGroupDrawerRow: View {
     let onSelect: () -> Void
     let onSetDefault: () -> Void
 
+    private var selectButton: some View {
+        Button(action: onSelect) {
+            HStack(spacing: PhoneDrawerMetrics.rowSpacing) {
+                if token == favoritesToken {
+                    Image(systemName: "star.fill")
+                        .scaledFont(.system(size: PhoneDrawerMetrics.rowIconSize))
+                } else if token == ChannelListView.recentlyWatchedToken {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .scaledFont(.system(size: PhoneDrawerMetrics.rowIconSize))
+                }
+                Text(ChannelListView.groupTitle(token))
+                    .scaledFont(.system(size: PhoneDrawerMetrics.rowFontSize,
+                                        weight: isSelected ? .bold : .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: PhoneDrawerMetrics.labelSpacerMin)
+            }
+            .foregroundColor(isSelected ? .accentPrimary : .textPrimary)
+            .frame(minHeight: PhoneDrawerMetrics.rowMinHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(ChannelListView.groupTitle(token)))
+        .accessibilityIdentifier("channel-category-\(token)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
     var body: some View {
         HStack(spacing: PhoneDrawerMetrics.rowSpacing) {
-            Button(action: onSelect) {
-                HStack(spacing: PhoneDrawerMetrics.rowSpacing) {
-                    if token == favoritesToken {
-                        Image(systemName: "star.fill")
-                            .scaledFont(.system(size: PhoneDrawerMetrics.rowIconSize))
-                    } else if token == ChannelListView.recentlyWatchedToken {
-                        Image(systemName: "clock.arrow.circlepath")
-                            .scaledFont(.system(size: PhoneDrawerMetrics.rowIconSize))
-                    }
-                    Text(ChannelListView.groupTitle(token))
-                        .scaledFont(.system(size: PhoneDrawerMetrics.rowFontSize,
-                                            weight: isSelected ? .bold : .medium))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Spacer(minLength: PhoneDrawerMetrics.labelSpacerMin)
-                }
-                .foregroundColor(isSelected ? .accentPrimary : .textPrimary)
-                .frame(minHeight: PhoneDrawerMetrics.rowMinHeight)
-                .contentShape(Rectangle())
+            if token.hasPrefix("collection:") {
+                selectButton
+            } else {
+                selectButton.draggable(token)
             }
-            .buttonStyle(.plain)
 
-            // Borderless so the List does not treat a tap here as a row tap:
-            // the drawer stays open and the selection does not change.
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 onSetDefault()
@@ -7649,17 +7647,9 @@ private struct PhoneGroupDrawerRow: View {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(isDefault ? "Clear default group" : "Set as default group")
+            .accessibilityIdentifier("channel-pin-\(token)")
         }
         .frame(minHeight: PhoneDrawerMetrics.rowMinHeight)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(ChannelListView.groupTitle(token)))
-        .accessibilityIdentifier("channel-category-\(token)")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityAction { onSelect() }
-        .accessibilityAction(named: Text(isDefault ? "Clear default group" : "Set as default group")) {
-            onSetDefault()
-        }
     }
 }
 #endif

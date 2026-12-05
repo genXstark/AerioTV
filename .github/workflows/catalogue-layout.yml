@@ -63,6 +63,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/image-check"
           "$RUNNER_TEMP/image-check/bin/pip" -q install opencv-python-headless
           WOLVES_TEST_POSTERS="$PWD/Scripts/Fixtures/catalogue" "$RUNNER_TEMP/image-check/bin/python" Scripts/catalogue_layout_qa.py
+          python3 Scripts/catalogue_pin_qa.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
