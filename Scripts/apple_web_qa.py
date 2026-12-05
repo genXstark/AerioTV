@@ -35,6 +35,7 @@ started = time.monotonic()
 clock = ClockSignal(Path(os.environ['RUNNER_TEMP'])/('clock-media-'+sys.argv[1]), with_audio=True) if '--clock' in sys.argv else None
 clock_delivery = dict(manifests=0, segments=0, range_requests=0, missing=0)
 relay_delivery = {}
+original_delivery = {}
 relay_metric_lock = threading.Lock()
 provider=int(os.environ.get('QA_PROVIDER','0'))
 access=None
@@ -62,6 +63,18 @@ class Handler(PlayerHandler):
     def send(self,data,kind):
         self.reply(200,data,kind)
 
+    def send_response(self, code, message=None):
+        observed = getattr(self, 'original_request', None)
+        if observed:
+            resource, begin = observed
+            with relay_metric_lock:
+                row = original_delivery.setdefault(resource, dict(requests=0, ranges=0, status={}, max_header_ms=0))
+                row['requests'] += 1
+                row['ranges'] += int(bool(self.headers.get('Range')))
+                row['status'][str(code)] = row['status'].get(str(code), 0) + 1
+                row['max_header_ms'] = max(row['max_header_ms'], round((time.monotonic()-begin)*1000))
+        super().send_response(code, message)
+
     def reply(self, status, data=b"", mime="text/plain", extra=None):
         request = getattr(self, 'media_request', None)
         if request is not None:
@@ -83,7 +96,11 @@ class Handler(PlayerHandler):
 
     def do_GET(self):
         self.media_request = None
+        self.original_request = None
         if self.path.startswith('/_local/'):
+            original = re.fullmatch(r'/_local/media/[\w-]{32}/(original\.mp4|provider\.m3u8|part-[a-f0-9]{32})',urlsplit(self.path).path)
+            if provider and original:
+                self.original_request = ('provider segment' if original[1].startswith('part-') else original[1], time.monotonic())
             match = re.fullmatch(r'/_local/media/([\w-]{32})/(stream\.m3u8|s\d+\.ts)',urlsplit(self.path).path)
             if provider and match:
                 with self.server.media.lock:
@@ -285,6 +302,7 @@ if provider:
     result['provider']=provider
     with relay_metric_lock:
         result['relay_delivery']={kind:values.copy() for kind,values in relay_delivery.items()}
+        result['original_delivery']={kind:values.copy() for kind,values in original_delivery.items()}
 print(json.dumps(result),flush=True)
 if desktop_recorder:
     try:
