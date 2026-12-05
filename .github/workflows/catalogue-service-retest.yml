@@ -1,6 +1,11 @@
 name: Wolves TV native service retest
 on:
   workflow_dispatch:
+    inputs:
+      original_accounts:
+        description: Test the original Omega and Racoon accounts
+        type: boolean
+        default: false
   push:
     branches: [qa/catalogue-layout]
     paths: ['.github/workflows/catalogue-service-retest.yml']
@@ -26,7 +31,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: checked-simulator-package
-          run-id: 47535017748
+          run-id: 47554496159
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/tested-app
       - name: Open and verify the measured Wolves TV build
@@ -37,11 +42,13 @@ jobs:
           destination="$RUNNER_TEMP/aerio/Build/Products/Debug-iphonesimulator"
           mkdir -p "$destination"
           "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in "$RUNNER_TEMP/tested-app/catalogue-simulator.enc" -out "$RUNNER_TEMP/tested-app.zip" -pass env:QA_SITE_KEY
-          echo "6af684456590119099bce0cc146fa60bbda36fe65221bbe4d05af0bc32f30a01  $RUNNER_TEMP/tested-app.zip" | shasum -a 256 -c -
+          echo "7abd99b9677b1b992b8bfb7b264a83004e3a4e0256cdd2409b3d11935c0fd6fd  $RUNNER_TEMP/tested-app.zip" | shasum -a 256 -c -
           ditto -x -k "$RUNNER_TEMP/tested-app.zip" "$destination"
       - name: Retest active, idle service accounts with the native iPhone player
         env:
-          QA_CASES: ${{ secrets.QA_CASES }}
+          QA_CASES: ${{ inputs.original_accounts && secrets.QA_CASES || '' }}
+          QA_TRIAL_FIXTURE: ${{ secrets.QA_TRIAL_FIXTURE }}
+          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
         run: |
           command -v ffmpeg || brew install ffmpeg
           python3 - <<'PY'
@@ -49,9 +56,16 @@ jobs:
           from urllib.parse import urlsplit, urlunsplit, unquote, urlencode
           from urllib.request import Request, urlopen
           env = dict(os.environ)
-          raw = json.loads(env.pop("QA_CASES") or "[]")
+          if env.get("QA_CASES"):
+              raw=json.loads(env.pop("QA_CASES"))
+          else:
+              import sys
+              sys.path.insert(0, "Scripts")
+              from qa_trial_profiles import read_profiles, playback_cases
+              raw=[case for p in read_profiles().values() for case in playback_cases(p)]
+          for key in ("QA_SITE_KEY","QA_TRIAL_FIXTURE"): env.pop(key,None)
           cases, checked = [], {}
-          services = {"omegatv.live":"Omega","racteam.cc":"Racoon"}
+          services = {"omegatv.live":"Omega","racteam.cc":"Racoon","4.wolvestv.com":"DINO","5.wolvestv.com":"TREX"}
           for c in raw:
               u=urlsplit(c["url"])
               if u.hostname not in services: continue
@@ -74,6 +88,7 @@ jobs:
           print("Native cases:",len(cases),flush=True)
           env["QA_CASES"]=json.dumps(cases)
           subprocess.run(["python3","Scripts/simulator_playback_qa.py"],env=env,check=True)
+          if any(not available for available in checked.values()): raise SystemExit("A requested service had no available test slot")
           PY
       - name: Save demonstration of the generated test signal
         if: always()
