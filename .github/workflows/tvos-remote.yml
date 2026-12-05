@@ -24,7 +24,7 @@ jobs:
           set -eu
           pod install
           xcodebuild -quiet -workspace Aerio.xcworkspace -scheme WolvesTV-tvOS -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO build
-      - name: Run the Siri Remote cold-start stability test
+      - name: Run Siri Remote source selection and cold-start stability
         run: |
           set -eu
           device() {
@@ -35,4 +35,4 @@ jobs:
           test -n "$id"
           xcrun simctl boot "$id" || true
           xcrun simctl bootstatus "$id" -b
-          xcodebuild -quiet -workspace Aerio.xcworkspace -scheme WolvesTV-tvOS -destination "platform=tvOS Simulator,id=$id" -parallel-testing-enabled NO -only-testing:AerioTVUITests/AerioTVUITests/testColdStartSelectMash 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO test
+          xcodebuild -quiet -workspace Aerio.xcworkspace -scheme WolvesTV-tvOS -destination "platform=tvOS Simulator,id=$id" -parallel-testing-enabled NO -only-testing:AerioTVUITests/AerioTVUITests/testColdStartSelectMash -only-testing:AerioTVUITests/AerioTVUITests/testSiriRemoteOpensBothPlaylistForms 'OTHER_SWIFT_FLAGS=$(inherited) -DAERIO_LEGACY_IOS_SDK' CODE_SIGNING_ALLOWED=NO test
