@@ -37,7 +37,7 @@ jobs:
         run: |
           set -euo pipefail
           plugin="$GITHUB_WORKSPACE/Scripts/Fixtures/android-toolchain.zip"
-          echo "b93cbf576f3f85bd2c665d8bd57fe3cd021d13f697797fd842361543877b4a5c  $plugin" | sha256sum -c -
+          echo "0c3863d4e039c92407c67f9d26df64ea5d0cea14bf869e8737666e98ee0687a0  $plugin" | sha256sum -c -
           unzip -q "$plugin" -d "$RUNNER_TEMP/wolves-toolchain"
       - name: Build and test both Android TV variants
         run: |

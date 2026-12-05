@@ -1,4 +1,4 @@
-// Scope the local plugin repository to the two verified Foojay coordinates.
+// Scope the local plugin repository to the verified Gradle plugin coordinates.
 gradle.beforeSettings { settings ->
     settings.pluginManagement.repositories.maven {
         name = 'WolvesToolchainReview'
@@ -7,6 +7,7 @@ gradle.beforeSettings { settings ->
             includeModule('org.gradle.toolchains.foojay-resolver-convention',
                           'org.gradle.toolchains.foojay-resolver-convention.gradle.plugin')
             includeModule('org.gradle.toolchains', 'foojay-resolver')
+            includeModule('org.jetbrains.kotlin.plugin.compose', 'org.jetbrains.kotlin.plugin.compose.gradle.plugin')
         }
     }
 }
