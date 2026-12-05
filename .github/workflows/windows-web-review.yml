@@ -33,10 +33,10 @@ jobs:
           $openssl = Join-Path $env:ProgramFiles 'Git/usr/bin/openssl.exe'
           & $openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/windows-web-review.enc -out $bundle -pass env:QA_SITE_KEY
           if ($LASTEXITCODE) { throw 'Cannot decrypt the review archive' }
-          if ((Get-FileHash $bundle).Hash -ne 'f307c4615c1ea87ef19faea0163318cf44bd6a247001ef444bbab5aca471db41') { throw 'Review fixture hash failed' }
+          if ((Get-FileHash $bundle).Hash -ne 'c2e33702e7471d847b2c812a6616dd51f7c6628eb7054c5b2df2fcb494e8e625') { throw 'Review fixture hash failed' }
           Expand-Archive -LiteralPath $bundle -DestinationPath $root
           $player = Join-Path $root 'portable.zip'
-          if ((Get-FileHash $player).Hash -ne '8f64daf555e5b5f381d38f083808c8c21e39f80753725d6861edac546f60a5d4') { throw 'Portable player hash failed' }
+          if ((Get-FileHash $player).Hash -ne '9a7a3bcf30184bdaae9f5ca2861c154f946d39c887cc1b2d94bf62ab0e3addc9') { throw 'Portable player hash failed' }
           Expand-Archive -LiteralPath $player -DestinationPath "$root/player"
       - name: Install the browser review dependencies
         shell: pwsh
@@ -69,7 +69,7 @@ jobs:
               try:
                   port = int(server.stdout.readline())
                   environment['WOLVES_REVIEW_ORIGIN'] = f'http://127.0.0.1:{port}'
-                  for args in [('dashboard-review.mjs',), ('category-review.mjs',), ('guide-review.mjs',), ('localhost-check.mjs', 'Demo')]:
+                  for args in [('stale-guide-review.mjs',), ('dashboard-review.mjs',), ('category-review.mjs',), ('guide-review.mjs',), ('localhost-check.mjs', 'Demo')]:
                       subprocess.run(['node', *args], cwd=tests, env=environment, check=True, timeout=240)
               finally:
                   server.communicate(input='\n', timeout=12)
