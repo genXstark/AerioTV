@@ -94,7 +94,7 @@ def playback(index, case, folder):
     launch(STREAM=case["url"], LIVE=str(int(case["live"])))
     first = last = previous = None
     advanced = longest = 0.0
-    stats={"samples":0,"changes":0,"first_changed_ms":None}
+    stats={"samples":0,"changes":0,"first_changed_ms":None,"centre_changes":0,"multi_region_changes":0}
     stop=Event()
     movie = Path(os.environ["RUNNER_TEMP"]) / "native-demo/native-motion.mp4"
     record_demo = preview and index == 0
@@ -131,7 +131,13 @@ def playback(index, case, folder):
                 current=subprocess.check_output([str(folder/"thumbnail"),str(screen)])
             except (OSError,subprocess.CalledProcessError):
                 continue
-            if picture is not None and sum(abs(a-b)>=8 for a,b in zip(picture,current))>=20:
+            regions=[]
+            if picture is not None and len(current)==len(picture)==5*256:
+                for i in range(0,len(current),256):
+                    regions.append(sum(abs(a-b)>=8 for a,b in zip(picture[i:i+256],current[i:i+256]))>=20)
+            if regions and (regions[0] or sum(regions[1:])>=2):
+                stats["centre_changes"] += int(regions[0])
+                stats["multi_region_changes"] += int(sum(regions[1:])>=2)
                 stats["changes"]+=1
                 if stats["first_changed_ms"] is None:
                     stats["first_changed_ms"]=round(1000*(time.monotonic()-start))
@@ -166,8 +172,28 @@ def playback(index, case, folder):
     print(json.dumps(dict(case=index, launch_to_advancing_clock_ms=round(1000*(first-start)) if first else None,
                           media_seconds=round(advanced,2), max_observed_clock_gap_s=round(longest,2),
                           first_confirmed_picture_change_ms=stats["first_changed_ms"],
-                          picture_samples=samples, changed_pictures=changes)), flush=True)
+                          picture_samples=samples, changed_pictures=changes,
+                          centre_changes=stats["centre_changes"], multi_region_changes=stats["multi_region_changes"])), flush=True)
     return advanced >= 30 and changes >= 2 and longest < 3
+
+
+def reference_picture(index, case):
+    # The application has terminated. Open a short, separate source sample only after its slot is idle.
+    if not wait_for_available_test_slot(case["url"], seconds=65):
+        print(json.dumps(dict(reference_case=index, status="slot unavailable")),flush=True)
+        return
+    args=["ffmpeg","-v","error","-nostdin","-rw_timeout","8000000","-i",case["url"],"-t","12",
+          "-an","-sn","-dn","-vf","fps=2,scale=64:36","-pix_fmt","gray","-f","rawvideo","pipe:1"]
+    try:
+        result=subprocess.run(args,capture_output=True,timeout=35)
+    except (OSError,subprocess.TimeoutExpired):
+        print(json.dumps(dict(reference_case=index,status="source unavailable")),flush=True)
+        return
+    size=64*36
+    frames=[result.stdout[n:n+size] for n in range(0,len(result.stdout)-size+1,size)]
+    changes=sum(sum(abs(a-b)>=8 for a,b in zip(first,second)) >= size*.078125 for first,second in zip(frames,frames[1:]))
+    print(json.dumps(dict(reference_case=index, exit=result.returncode, source_samples=len(frames),
+                          changed_source_samples=changes, unique_source_pictures=len(set(frames)))),flush=True)
 
 
 failed = False
@@ -249,5 +275,7 @@ with TemporaryDirectory() as folder:
             print(json.dumps(dict(case=index,failed_stage="account unavailable")),flush=True)
             failed=True
             continue
-        failed |= not playback(index, case, folder)
+        passed = playback(index, case, folder)
+        failed |= not passed
+        if not passed or index in (7,8): reference_picture(index, case)
 raise SystemExit(int(failed))
