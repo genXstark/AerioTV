@@ -1,0 +1,40 @@
+name: Wolves TV production Safari playback
+on:
+  workflow_dispatch:
+  push:
+    branches: [qa/android-distribution-20261206]
+    paths: [.github/workflows/public-safari-playback.yml, Scripts/production_safari.py]
+permissions:
+  contents: read
+concurrency:
+  group: wolves-review-provider-slots
+  cancel-in-progress: false
+jobs:
+  playback:
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Enable Apple's test driver and start the iPhone Simulator
+        run: |
+          sudo /usr/bin/safaridriver --enable
+          python3 Scripts/boot_web_simulator.py
+      - name: Verify the guide, live channel, movie and episode in iPhone Safari
+        env:
+          QA_CASES: ${{ secrets.QA_CASES }}
+        run: python3 Scripts/production_safari.py iphone
+      - name: Verify the same selections in Mac Safari
+        if: success() || failure()
+        env:
+          QA_CASES: ${{ secrets.QA_CASES }}
+        run: python3 Scripts/production_safari.py mac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: production-safari-playback
+          path: ${{ runner.temp }}/production-safari
+          retention-days: 4
