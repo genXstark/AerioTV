@@ -1,0 +1,41 @@
+name: Wolves TV Safari guide and artwork
+on:
+  push:
+    branches: [qa/guide-art-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  safari:
+    runs-on: macos-26
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the test player
+        env:
+          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
+        run: |
+          set -eu
+          "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/guide-art-review.enc -out "$RUNNER_TEMP/site.zip" -pass env:QA_SITE_KEY
+          echo "df160b83b89cad5bf7791962a47f37c479933ed7c6623cfe446341a4bb3774f2  $RUNNER_TEMP/site.zip" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/qa-site"
+          unzip -q "$RUNNER_TEMP/site.zip" -d "$RUNNER_TEMP/qa-site"
+      - name: Verify guide and poster recovery in Mac Safari
+        run: python3 Scripts/apple_web_qa.py mac --metadata
+      - name: Boot the iPhone simulator
+        id: simulator
+        if: ${{ !cancelled() }}
+        run: python3 Scripts/boot_web_simulator.py
+      - name: Verify guide and poster recovery in iPhone Safari
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        run: python3 Scripts/apple_web_qa.py iphone --metadata
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safari-guide-and-art
+          path: ${{ runner.temp }}/safari-results/*.json
+          retention-days: 4

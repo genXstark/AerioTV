@@ -1,5 +1,6 @@
 """Exercise an ephemeral web build in Safari using its selected test sources."""
 import base64
+import gzip
 import json
 import mimetypes
 import os
@@ -200,7 +201,21 @@ class Handler(PlayerHandler):
             return super().do_GET()
         url=urlsplit(self.path)
         path=url.path.strip('/')
-        if path == 'qa/safari-ready':
+        if '--metadata' in sys.argv and path=='metadata/xmltv.php':
+            start=time.strftime('%Y%m%d%H%M%S +0000',time.gmtime(time.time()-900))
+            future=time.strftime('%Y%m%d%H%M%S +0000',time.gmtime(time.time()+3600))
+            xml=f'<tv><channel id="signal"><display-name>Metadata station</display-name></channel><programme channel="signal" start="{start}" stop="{future}"><title>Current test bulletin</title></programme></tv>'
+            self.send(gzip.compress(xml.encode()),'application/gzip')
+        elif '--metadata' in sys.argv and path=='metadata/player_api.php':
+            action=parse_qs(url.query).get('action',[''])[0]
+            payload={'get_live_streams':[dict(name='Metadata station',stream_id=1,epg_channel_id='SIGNAL')],
+                'get_short_epg':{'epg_listings':[]},'get_simple_data_table':{'epg_listings':[]},
+                'get_vod_streams':[dict(name='Metadata movie',stream_id=12,stream_icon='/missing-cover.webp')],
+                'get_series':[dict(name='Metadata series',series_id=14)],
+                'get_vod_info':{'info':{'movie_image':'/cinema/spring.webp'}},
+                'get_series_info':{'info':{'cover':'/cinema/charge.webp'},'episodes':{}}}
+            self.send(json.dumps(payload.get(action,[])).encode(),'application/json')
+        elif path == 'qa/safari-ready':
             safari_ready.set()
             self.send(b'<!doctype html><title>Wolves TV</title>', 'text/html')
         elif path=='qa/recorder-ready':
@@ -270,7 +285,7 @@ class Handler(PlayerHandler):
         elif path.startswith('demo/') or (path.startswith('cinema/') and path.endswith('.mp4')):
             super().do_GET()
         elif path=='qa-driver.js':
-            driver='safari_dashboard.js' if '--dashboard' in sys.argv else 'safari_provider.js' if provider else 'safari_clock.js' if clock else 'safari_fixture.js'
+            driver='safari_metadata.js' if '--metadata' in sys.argv else 'safari_dashboard.js' if '--dashboard' in sys.argv else 'safari_provider.js' if provider else 'safari_clock.js' if clock else 'safari_fixture.js'
             self.send((Path('Scripts')/driver).read_bytes(),'application/javascript')
         else:
             file=(site/(path or 'index.html')).resolve()
@@ -326,7 +341,7 @@ else:
     # Exercise the browser and loopback network on a neutral page before opening
     # a review page. A cold SpringBoard can acknowledge openurl before Safari
     # is able to reach the host, including on the offline catalogue demo.
-    if provider or '--dashboard' in sys.argv:
+    if provider or '--dashboard' in sys.argv or '--metadata' in sys.argv:
         for attempt, wait in enumerate((30, 60, 90)):
             if attempt == 2:
                 subprocess.run(sim + ['shutdown', udid], check=True, timeout=90,
