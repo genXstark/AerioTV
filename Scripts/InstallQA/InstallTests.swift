@@ -126,6 +126,16 @@ final class InstallTests: XCTestCase {
                     moreRow.1.tap()
                     continue
                 }
+                let words = lines.map { $0.0 }
+                let sheetLabels = ["copy", "share", "airdrop", "messages", "mail", "add bookmark", "edit actions", "add to favorites"]
+                if !words.contains(where: { sheetLabels.contains($0) }),
+                   words.contains("movie night"), words.contains("channel categories"),
+                   !safari.popovers.firstMatch.exists, tabletAttempts % 3 == 1 {
+                    // On a fresh iPad profile the first tap can merely dismiss Safari's toolbar tip.
+                    tapFrame(share)
+                    Thread.sleep(forTimeInterval: 1)
+                    continue
+                }
                 let menus = [safari.popovers.firstMatch, springboard.popovers.firstMatch]
                 if let popover = menus.first(where: { $0.exists && !$0.frame.isEmpty }) {
                     let start = popover.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86))
