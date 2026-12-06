@@ -21,6 +21,16 @@
     const metrics={kind},start=performance.now();
     result.samples.push(metrics);
     const events=[];
+    const engineErrors=[];
+    let watchedEngine;
+    const watchEngine=setInterval(()=>{
+      if(!engine || watchedEngine===engine) return;
+      watchedEngine=engine;
+      watchedEngine.on(Hls.Events.ERROR,(_,error)=>{
+        if(engineErrors.length<14)engineErrors.push({detail:error.details,fatal:error.fatal,
+          status:error.response?.code,at_ms:Math.round(performance.now()-start)});
+      });
+    },200);
     const record=event=>{
       if(events.length<50)events.push({event:event.type,at_ms:Math.round(performance.now()-start),
         time_s:+video.currentTime.toFixed(2),ready:video.readyState,paused:video.paused});
@@ -77,7 +87,17 @@
     finally{
       names.forEach(name=>video.removeEventListener(name,record));
       video.removeEventListener('loadedmetadata',observeFirst);
+      clearInterval(watchEngine);
       metrics.events=events;
+      metrics.engine_errors=engineErrors;
+      metrics.delivery=performance.getEntriesByType('resource').filter(entry=>
+        entry.startTime>=start && new URL(entry.name).pathname.startsWith('/_local/media/')).slice(-24).map(entry=>{
+        const filename=new URL(entry.name).pathname.split('/').pop();
+        const resource=filename.startsWith('part-')?'provider segment':/^s[0-9]+\.ts$/.test(filename)?
+          'converted segment':['provider.m3u8','stream.m3u8','original.mp4','stop'].includes(filename)?filename:'media';
+        return {resource,at_ms:Math.round(entry.startTime-start),duration_ms:Math.round(entry.duration),
+          bytes:entry.encodedBodySize,status:entry.responseStatus};
+      });
       metrics.ready_state=video.readyState;metrics.width=video.videoWidth;metrics.height=video.videoHeight;
       const bounds=video.getBoundingClientRect();
       metrics.paused=video.paused;metrics.ended=video.ended;metrics.document_visible=!document.hidden;

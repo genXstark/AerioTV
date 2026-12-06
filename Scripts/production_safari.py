@@ -126,7 +126,6 @@ def main():
         store_result, "window.wolvesPlaybackResult = result")
     directory = Path(os.environ["RUNNER_TEMP"]) / "production-safari"
     directory.mkdir(exist_ok=True)
-    subprocess.run(["open", "-a", "Safari", ORIGIN], check=True, timeout=35)
     if platform != "mac":
         subprocess.run(["xcrun", "simctl", "openurl", os.environ["QA_SIMULATOR_UDID"], ORIGIN],
                        check=True, timeout=90)
