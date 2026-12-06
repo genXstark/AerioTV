@@ -87,7 +87,7 @@ final class InstallTests: XCTestCase {
         }
         // iPad presents the action list in a popover anchored to the toolbar.
         // Use that region for both OCR and scrolling instead of the iPhone sheet coordinates.
-        func popoverWords() -> [(String, XCUICoordinate)] {
+        func popoverWords() -> [(String, CGPoint)] {
             let screen = XCUIScreen.main.screenshot().image
             guard let pixels = screen.cgImage else { return [] }
             let request = VNRecognizeTextRequest()
@@ -98,14 +98,14 @@ final class InstallTests: XCTestCase {
             return (request.results ?? []).compactMap { result in
                 guard let name = result.topCandidates(1).first?.string else { return nil }
                 let box = result.boundingBox
-                let point = safari.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
-                    dx: box.midX * screen.size.width - safari.frame.minX,
-                    dy: (1 - box.midY) * screen.size.height - safari.frame.minY))
+                let point = CGPoint(x: box.midX, y: 1 - box.midY)
                 return (name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), point)
             }
         }
+        func popoverCoordinate(_ point: CGPoint, above: CGFloat = 0) -> XCUICoordinate {
+            safari.coordinate(withNormalizedOffset: CGVector(dx: point.x, dy: point.y - above))
+        }
         var tabletAttempts = 0
-        var expandedTabletActions = false
         var choseHome = false
         let shareDeadline = Date().addingTimeInterval(115)
         while Date() < shareDeadline {
@@ -118,13 +118,27 @@ final class InstallTests: XCTestCase {
                 let lines = popoverWords()
                 if tabletAttempts % 4 == 0 { print("iPad Share popover", lines.map { $0.0 }) }
                 tabletAttempts += 1
-                if let row = lines.first(where: { $0.0.contains("add to home screen") }) {
-                    row.1.tap()
+                if let row = lines.first(where: { $0.0.contains("add to home screen") || $0.0 == "home screen" }) {
+                    popoverCoordinate(row.1).tap()
                     choseHome = true
                     break
                 }
+                // In the compact popover the icon row above contains its own More.
+                // The lower action sits directly to the right of Add to Reading List.
+                if let reading = lines.first(where: { $0.0.contains("reading list") }),
+                   let actions = lines.first(where: { $0.0 == "more" && $0.1.x > reading.1.x && abs($0.1.y - reading.1.y) < 0.04 }) {
+                    popoverCoordinate(actions.1, above: 0.03).tap()
+                    Thread.sleep(forTimeInterval: 1)
+                    if tabletAttempts < 8 {
+                        let result = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                        result.name = "Expanded iPad sharing actions"
+                        result.lifetime = .keepAlways
+                        add(result)
+                    }
+                    continue
+                }
                 if let moreRow = lines.first(where: { $0.0.contains("view more") || $0.0.contains("show more") || $0.0 == "more actions" }) {
-                    moreRow.1.tap()
+                    popoverCoordinate(moreRow.1).tap()
                     continue
                 }
                 let words = lines.map { $0.0 }
@@ -139,24 +153,15 @@ final class InstallTests: XCTestCase {
                 }
                 let menus = [safari.popovers.firstMatch, springboard.popovers.firstMatch]
                 if let popover = menus.first(where: { $0.exists && !$0.frame.isEmpty }) {
-                    if !expandedTabletActions && popover.frame.height < 550 {
-                        // The lower More button expands actions. The upper one selects apps for sharing.
-                        let choices = popover.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'More'"))
-                            .allElementsBoundByIndex.filter { $0.isHittable && $0.frame.midY > popover.frame.midY }
-                        if let moreActions = choices.max(by: { $0.frame.midY < $1.frame.midY }) {
-                            moreActions.tap()
-                        } else {
-                            popover.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: 0.75)).tap()
-                        }
-                        expandedTabletActions = true
-                        continue
-                    }
                     let start = popover.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86))
                     let end = popover.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.36))
                     start.press(forDuration: 0.15, thenDragTo: end)
                 } else {
                     let anchor = lines.first(where: { ["copy", "add bookmark", "add to favorites", "edit actions"].contains($0.0) })
-                    if let anchor { anchor.1.withOffset(CGVector(dx: 0, dy: 35)).press(forDuration: 0.15, thenDragTo: anchor.1.withOffset(CGVector(dx: 0, dy: -115))) }
+                    if let anchor {
+                        let item = popoverCoordinate(anchor.1)
+                        item.withOffset(CGVector(dx: 0, dy: 35)).press(forDuration: 0.15, thenDragTo: item.withOffset(CGVector(dx: 0, dy: -115)))
+                    }
                 }
                 Thread.sleep(forTimeInterval: 1)
                 continue
