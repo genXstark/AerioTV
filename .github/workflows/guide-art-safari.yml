@@ -21,7 +21,7 @@ jobs:
         run: |
           set -eu
           "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/guide-art-review.enc -out "$RUNNER_TEMP/site.zip" -pass env:QA_SITE_KEY
-          echo "df160b83b89cad5bf7791962a47f37c479933ed7c6623cfe446341a4bb3774f2  $RUNNER_TEMP/site.zip" | shasum -a 256 -c -
+          echo "c35b42924e516c0415210dba82a13373cae2fd4541cbd88f3eb3c405bb24fa94  $RUNNER_TEMP/site.zip" | shasum -a 256 -c -
           mkdir -p "$RUNNER_TEMP/qa-site"
           unzip -q "$RUNNER_TEMP/site.zip" -d "$RUNNER_TEMP/qa-site"
       - name: Verify guide and poster recovery in Mac Safari
