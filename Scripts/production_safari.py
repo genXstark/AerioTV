@@ -1,0 +1,142 @@
+"""Run the existing provider UI checks against the published site in Apple's Safari."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import unquote, urlencode, urlsplit
+from urllib.request import Request, urlopen
+
+ORIGIN = "https://play.wolvestv.com"
+DRIVER = "http://127.0.0.1:49321"
+TITLES = {
+    "Omega": ("omegatv.live", "Violent Night 2", "The New Adventures of Lucky Luke", "616094", "22623", "616121"),
+    "Racoon": ("racteam.cc", "Diary of a Wimpy Kid", "Tulsa King", "362047", "181", "94034"),
+}
+
+
+def call(method, path, data=None, timeout=120):
+    payload = json.dumps(data).encode() if data is not None else None
+    request = Request(DRIVER + path, data=payload, method=method, headers={"Content-Type": "application/json"})
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            return json.load(response)["value"]
+    except HTTPError as error:
+        detail = json.load(error).get("value", {})
+        if path == "/session":
+            raise RuntimeError(str(detail.get("message", "Could not start Safari"))[:450]) from None
+        raise RuntimeError("Safari command failed: " + str(detail.get("error", error.code))) from None
+
+
+def account(cases, service):
+    host, movie, series, movie_id, series_id, episode_id = TITLES[service]
+    for case in cases:
+        uri = urlsplit(case["url"])
+        if case["live"] and uri.hostname == host:
+            _, user, password, channel = uri.path.strip("/").split("/")
+            return dict(base=f"{uri.scheme}://{uri.netloc}", user=unquote(user), password=unquote(password),
+                        channel=channel.split(".")[0], movie=movie, series=series, movie_id=movie_id,
+                        series_id=series_id, episode_id=episode_id)
+    raise ValueError("The selected service has no authorized test profile")
+
+
+def slot_available(profile):
+    params = urlencode({"username": profile["user"], "password": profile["password"]})
+    deadline = time.monotonic() + 120
+    while True:
+        request = Request(profile["base"] + "/player_api.php?" + params + "&_=" + str(time.time_ns()),
+                          headers={"Cache-Control": "no-cache", "User-Agent": "WolvesTV/1"})
+        with urlopen(request, timeout=15) as response:
+            info = json.load(response)["user_info"]
+        if str(info.get("auth")) != "1" or info.get("status") != "Active":
+            return False
+        if int(info["active_cons"]) < int(info["max_connections"]):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(8)
+
+
+def measure(platform, cases, source, directory):
+    caps = {"browserName": "Safari", "platformName": "iOS" if platform == "iphone" else "macOS"}
+    if platform == "iphone":
+        caps.update({"safari:useSimulator": True, "safari:deviceUDID": os.environ["QA_SIMULATOR_UDID"]})
+    session = call("POST", "/session", {"capabilities": {"alwaysMatch": caps}})
+    prefix = "/session/" + session["sessionId"]
+
+    def execute(script, args=None):
+        return call("POST", prefix + "/execute/sync", {"script": script, "args": args or []})
+
+    all_passed = True
+    try:
+        for name in TITLES:
+            profile = account(cases, name)
+            try:
+                free = slot_available(profile)
+            except (URLError, OSError, ValueError, KeyError):
+                free = False
+            if not free:
+                print(name, "has no confirmed free viewer slot", flush=True)
+                all_passed = False
+                continue
+            call("POST", prefix + "/url", {"url": ORIGIN + "/?check=" + platform})
+            assert execute("return location.origin") == ORIGIN
+            # Pass the encrypted fixture directly into this isolated automation session.
+            # The production player uses its normal login and media endpoints.
+            execute(source, [profile])
+            deadline = time.monotonic() + 245
+            result = None
+            while time.monotonic() < deadline:
+                result = execute("return window.wolvesPlaybackResult || null")
+                if result is not None:
+                    break
+                time.sleep(2)
+            if result is None:
+                result = {"failed_stage": "Timed out waiting for the UI measurements"}
+            result.update(origin=ORIGIN, service=name, browser=session["capabilities"].get("browserVersion"),
+                          platform=platform)
+            (directory / f"{platform}-{name}.json").write_text(json.dumps(result, indent=2))
+            samples = result.get("samples", [])
+            print(name, platform, [(s["kind"], s.get("first_frame_ms"), s.get("waits"), s.get("failed", False))
+                                    for s in samples], "guide rows", result.get("schedule_rows"),
+                  "failure", result.get("failed_stage"), flush=True)
+            all_passed &= len(samples) == 3 and not result.get("failed_stage")
+            execute("document.getElementById('stop')?.click(); localStorage.clear(); sessionStorage.clear()")
+            call("POST", prefix + "/url", {"url": "about:blank"})
+    finally:
+        call("DELETE", prefix)
+    return all_passed
+
+
+def main():
+    platform = sys.argv[1]
+    if platform not in ("iphone", "mac"):
+        raise SystemExit("Choose iphone or mac")
+    cases = json.loads(os.environ.pop("QA_CASES"))
+    source = Path(__file__).with_name("safari_provider.js").read_text()
+    get_access = "await (await fetch('/qa/access',{method:'POST',body:location.hash.slice(1)})).json()"
+    store_result = "await fetch('/qa/result',{method:'POST',body:JSON.stringify(result)})"
+    assert source.count(get_access) == source.count(store_result) == 1
+    source = "const wolvesProfile = arguments[0];\n" + source.replace(get_access, "wolvesProfile").replace(
+        store_result, "window.wolvesPlaybackResult = result")
+    directory = Path(os.environ["RUNNER_TEMP"]) / "production-safari"
+    directory.mkdir(exist_ok=True)
+    process = subprocess.Popen(["/usr/bin/safaridriver", "-p", "49321"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(30):
+            try:
+                call("GET", "/status", timeout=3)
+                break
+            except (URLError, OSError):
+                time.sleep(1)
+        return measure(platform, cases, source, directory)
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+
+if __name__ == "__main__":
+    raise SystemExit(0 if main() else 1)
