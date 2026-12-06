@@ -33,10 +33,10 @@ jobs:
           $openssl = Join-Path $env:ProgramFiles 'Git/usr/bin/openssl.exe'
           & $openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/windows-web-review.enc -out $bundle -pass env:QA_SITE_KEY
           if ($LASTEXITCODE) { throw 'Cannot decrypt the review archive' }
-          if ((Get-FileHash $bundle).Hash -ne 'd4e5ed7b495543bb4e9568746560f5ac697d43d24dd8bcf1420a6e431be8e099') { throw 'Review fixture hash failed' }
+          if ((Get-FileHash $bundle).Hash -ne '7c4ecd5d1b451321c2a74417247e656869e16989d7868ae5e99868c8a940038f') { throw 'Review fixture hash failed' }
           Expand-Archive -LiteralPath $bundle -DestinationPath $root
           $player = Join-Path $root 'portable.zip'
-          if ((Get-FileHash $player).Hash -ne '989b7cdd24df8c969fe55251b0744358f615b41fd95227bb7b3bb67b3dc339b2') { throw 'Portable player hash failed' }
+          if ((Get-FileHash $player).Hash -ne '719aa84322edb645a6f8a17459ebf5e6afafbc6d0967c09a915c91969602a1cd') { throw 'Portable player hash failed' }
           Expand-Archive -LiteralPath $player -DestinationPath "$root/player"
       - name: Install the browser review dependencies
         shell: pwsh

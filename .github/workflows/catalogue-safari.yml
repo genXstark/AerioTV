@@ -28,7 +28,7 @@ jobs:
           set -eu
           "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/windows-web-review.enc -out "$RUNNER_TEMP/bundle.zip" -pass env:QA_SITE_KEY
           unzip -p "$RUNNER_TEMP/bundle.zip" portable.zip > "$RUNNER_TEMP/site.zip"
-          echo "989b7cdd24df8c969fe55251b0744358f615b41fd95227bb7b3bb67b3dc339b2  $RUNNER_TEMP/site.zip" | shasum -a 256 -c -
+          echo "719aa84322edb645a6f8a17459ebf5e6afafbc6d0967c09a915c91969602a1cd  $RUNNER_TEMP/site.zip" | shasum -a 256 -c -
           mkdir -p "$RUNNER_TEMP/qa-site"
           unzip -q "$RUNNER_TEMP/site.zip" -d "$RUNNER_TEMP/qa-site"
       - name: Play and seek from the Mac Safari dashboard
