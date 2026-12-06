@@ -12,7 +12,8 @@ import tempfile
 import time
 import urllib.request
 
-platform=sys.argv[1]
+device_kind=sys.argv[1]
+platform='iOS' if device_kind=='iPad' else device_kind
 mac=platform=='macOS'
 source=Path(__file__).resolve().parent
 temp=Path(os.environ['RUNNER_TEMP'])
@@ -64,7 +65,7 @@ try:
     else:
         sys.path.insert(0, str(source.parent))
         from boot_web_simulator import boot_simulator
-        udid = boot_simulator()
+        udid = boot_simulator('iPad' if device_kind=='iPad' else 'iPhone')
         # The test opens Safari via the host app's button. A second cold launch
         # here can hang before XCTest even starts on a hosted Intel simulator.
         print('Simulator is ready for the Home Screen installation test', flush=True)
@@ -78,10 +79,10 @@ try:
             if public and name=='InstallTests.swift':
                 checkpoint='// The host verifies that this URL starts in standalone mode after tapping the installed icon.'
                 assert checkpoint in content
-                content=content.replace(checkpoint, '''let deadline = Date().addingTimeInterval(60)
+                content=content.replace(checkpoint, '''let dashboardDeadline = Date().addingTimeInterval(60)
         var renderedDashboard = false
-        while Date() < deadline {
-            if visibleWords(["Movie night", "Movies", "Series", "Playlist"]) != nil {
+        while Date() < dashboardDeadline {
+            if visibleWords(["movie night", "movies", "series", "playlist", "movie categories", "live tv"]) != nil {
                 renderedDashboard = true
                 break
             }
@@ -106,7 +107,7 @@ try:
         run('xcodegen','generate','--spec','project.json',cwd=root)
         run('xcodebuild','test','-project','InstallCheck.xcodeproj','-scheme','InstallCheck','-destination',destination,
             '-parallel-testing-enabled','NO','-resultBundlePath',str(results/(platform+'.xcresult')),cwd=root,timeout=790)
-        evidence = {'platform': platform, 'installed': True}
+        evidence = {'platform': device_kind, 'installed': True}
         if mac:
             apps = Path.home()/'Applications'
             deadline = time.monotonic()+45

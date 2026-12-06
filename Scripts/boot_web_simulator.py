@@ -5,17 +5,17 @@ from pathlib import Path
 import subprocess
 
 
-def boot_simulator():
+def boot_simulator(family="iPhone"):
     sim = ["xcrun", "simctl"]
     inventory = subprocess.check_output(sim + ["list", "devices", "available", "-j"], timeout=210)
     devices = json.loads(inventory)["devices"]
     for runtime, group in reversed(list(devices.items())):
         if "iOS" in runtime:
-            device = next((item for item in group if "iPhone" in item["name"]), None)
+            device = next((item for item in group if family in item["name"]), None)
             if device is not None:
                 break
     else:
-        raise RuntimeError("No installed iPhone simulator")
+        raise RuntimeError(f"No installed {family} simulator")
     udid = device["udid"]
     developer = os.environ.get("DEVELOPER_DIR") or subprocess.check_output(["xcode-select", "-p"], text=True).strip()
     # Simulator.app auto-boots its selected phone. Have simctl finish booting
