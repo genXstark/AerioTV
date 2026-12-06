@@ -1,0 +1,33 @@
+name: Wolves TV production web playback
+on:
+  workflow_dispatch:
+  push:
+    branches: [qa/android-distribution-20261206]
+    paths: [.github/workflows/public-web-release.yml, Scripts/public-web-release.mjs]
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Play two channels, a movie and an episode on the live website
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/wolves-web"
+          cp Scripts/public-web-release.mjs "$RUNNER_TEMP/wolves-web/check.mjs"
+          cd "$RUNNER_TEMP/wolves-web"
+          npm install --no-audit --no-fund --ignore-scripts --no-save playwright@1.65.2
+          export WOLVES_SMOKE_RESULT="$GITHUB_WORKSPACE/web-smoke.json"
+          node check.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: production-web-playback
+          path: web-smoke.json
