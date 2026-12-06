@@ -105,6 +105,7 @@ final class InstallTests: XCTestCase {
             }
         }
         var tabletAttempts = 0
+        var expandedTabletActions = false
         var choseHome = false
         let shareDeadline = Date().addingTimeInterval(115)
         while Date() < shareDeadline {
@@ -138,6 +139,18 @@ final class InstallTests: XCTestCase {
                 }
                 let menus = [safari.popovers.firstMatch, springboard.popovers.firstMatch]
                 if let popover = menus.first(where: { $0.exists && !$0.frame.isEmpty }) {
+                    if !expandedTabletActions && popover.frame.height < 550 {
+                        // The lower More button expands actions. The upper one selects apps for sharing.
+                        let choices = popover.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'More'"))
+                            .allElementsBoundByIndex.filter { $0.isHittable && $0.frame.midY > popover.frame.midY }
+                        if let moreActions = choices.max(by: { $0.frame.midY < $1.frame.midY }) {
+                            moreActions.tap()
+                        } else {
+                            popover.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: 0.75)).tap()
+                        }
+                        expandedTabletActions = true
+                        continue
+                    }
                     let start = popover.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86))
                     let end = popover.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.36))
                     start.press(forDuration: 0.15, thenDragTo: end)
