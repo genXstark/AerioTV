@@ -1,0 +1,49 @@
+name: Wolves TV production Android
+on:
+  workflow_dispatch:
+  push:
+    branches: [qa/android-distribution-20261206]
+    paths: [.github/workflows/public-android-release.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify the signed downloads and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://play.wolvestv.com/downloads
+          curl --fail --silent --show-error "$base/SHA256SUMS.txt" -o SHA256SUMS.txt
+          for file in WolvesTV.apk WolvesTV-x86_64.apk WolvesTV-Android-source.zip android.json; do
+            curl --fail --silent --show-error "$base/$file" -o "$file"
+            awk -v name="$file" '$2 == name' SHA256SUMS.txt | sha256sum -c -
+          done
+          echo "64071e36d39e798e8b9df201ef3dd6c3d1a2d78666c2d297f68b9f357347224a  WolvesTV-Android-source.zip" | sha256sum -c -
+          tools=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -1 | xargs dirname)
+          for apk in WolvesTV.apk WolvesTV-x86_64.apk; do
+            "$tools/apksigner" verify --verbose --print-certs "$apk" > "$apk.signature"
+            grep -F 'Signer #1 certificate SHA-256 digest: 73e789e3e39e72dacd700d6bf12142aabd7f8a0dbf57f13d0b18ba60f3da94ef' "$apk.signature"
+            "$tools/aapt2" dump badging "$apk" > "$apk.manifest"
+            grep -F "package: name='com.wolvestv.player.premium' versionCode='10001' versionName='1.0.1'" "$apk.manifest"
+          done
+          jq -e '.tag_name=="v1.0.1" and (.assets | length)==2' android.json
+          unzip -q WolvesTV-Android-source.zip -d source
+      - name: Build both Android architectures and run the release source tests
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew playback-core/gradlew
+          echo "b93cbf576f3f85bd2c665d8bd57fe3cd021d13f697797fd842361543877b4a5c  tools/review/android-toolchain.zip" | sha256sum -c -
+          unzip -q tools/review/android-toolchain.zip -d "$RUNNER_TEMP/wolves-toolchain"
+          export WOLVES_QA_TOOLCHAIN_REPO="$RUNNER_TEMP/wolves-toolchain/m2"
+          export WOLVES_PRODUCTION=1
+          ./gradlew --init-script tools/review/android-toolchain.gradle --no-daemon --max-workers=2 --console=plain -Pkotlin.daemon.jvmargs=-Xmx4g :app:testStandardDebugUnitTest :playback-core:core:testDebugUnitTest :playback-core:player-core:testDebugUnitTest :app:assembleStandardRelease :app:assembleX86_64Release
+          python3 tools/review/verify_build.py
