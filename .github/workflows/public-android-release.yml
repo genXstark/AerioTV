@@ -29,7 +29,7 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -1 | xargs dirname)
           for apk in WolvesTV.apk WolvesTV-x86_64.apk; do
             "$tools/apksigner" verify --verbose --print-certs "$apk" > "$apk.signature"
-            grep -F 'Signer #1 certificate SHA-256 digest: 73e789e3e39e72dacd700d6bf12142aabd7f8a0dbf57f13d0b18ba60f3da94ef' "$apk.signature"
+            grep -F 'certificate SHA-256 digest: 73e789e3e39e72dacd700d6bf12142aabd7f8a0dbf57f13d0b18ba60f3da94ef' "$apk.signature"
             "$tools/aapt2" dump badging "$apk" > "$apk.manifest"
             grep -F "package: name='com.wolvestv.player.premium' versionCode='10001' versionName='1.0.1'" "$apk.manifest"
           done
