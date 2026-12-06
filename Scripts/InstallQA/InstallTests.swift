@@ -57,7 +57,8 @@ final class InstallTests: XCTestCase {
             if share.waitForExistence(timeout: 3) && share.isHittable { break }
         }
         XCTAssertTrue(share.exists && share.isHittable, safari.debugDescription)
-        tapFrame(share)
+        let tablet = UIDevice.current.userInterfaceIdiom == .pad || safari.frame.width > 700
+        if tablet { share.tap() } else { tapFrame(share) }
         let home = action("Add to Home Screen")
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let systemHome = springboard.descendants(matching: .any).matching(
@@ -84,6 +85,26 @@ final class InstallTests: XCTestCase {
             }
             return nil
         }
+        // iPad presents the action list in a popover anchored to the toolbar.
+        // Use that region for both OCR and scrolling instead of the iPhone sheet coordinates.
+        func popoverWords() -> [(String, XCUICoordinate)] {
+            let screen = XCUIScreen.main.screenshot().image
+            guard let pixels = screen.cgImage else { return [] }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.recognitionLanguages = ["en-US"]
+            request.minimumTextHeight = 0.003
+            guard (try? VNImageRequestHandler(cgImage: pixels).perform([request])) != nil else { return [] }
+            return (request.results ?? []).compactMap { result in
+                guard let name = result.topCandidates(1).first?.string else { return nil }
+                let box = result.boundingBox
+                let point = safari.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+                    dx: box.midX * screen.size.width - safari.frame.minX,
+                    dy: (1 - box.midY) * screen.size.height - safari.frame.minY))
+                return (name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), point)
+            }
+        }
+        var tabletAttempts = 0
         var choseHome = false
         let shareDeadline = Date().addingTimeInterval(115)
         while Date() < shareDeadline {
@@ -91,6 +112,31 @@ final class InstallTests: XCTestCase {
                 (visible(home) ? home : systemHome).tap()
                 choseHome = true
                 break
+            }
+            if tablet {
+                let lines = popoverWords()
+                if tabletAttempts % 4 == 0 { print("iPad Share popover", lines.map { $0.0 }) }
+                tabletAttempts += 1
+                if let row = lines.first(where: { $0.0.contains("add to home screen") }) {
+                    row.1.tap()
+                    choseHome = true
+                    break
+                }
+                if let moreRow = lines.first(where: { $0.0.contains("view more") || $0.0.contains("show more") || $0.0 == "more actions" }) {
+                    moreRow.1.tap()
+                    continue
+                }
+                let menus = [safari.popovers.firstMatch, springboard.popovers.firstMatch]
+                if let popover = menus.first(where: { $0.exists && !$0.frame.isEmpty }) {
+                    let start = popover.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86))
+                    let end = popover.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.36))
+                    start.press(forDuration: 0.15, thenDragTo: end)
+                } else {
+                    let anchor = lines.first(where: { ["copy", "add bookmark", "add to favorites", "edit actions"].contains($0.0) })
+                    if let anchor { anchor.1.withOffset(CGVector(dx: 0, dy: 35)).press(forDuration: 0.15, thenDragTo: anchor.1.withOffset(CGVector(dx: 0, dy: -115))) }
+                }
+                Thread.sleep(forTimeInterval: 1)
+                continue
             }
             if let target = visibleWords(["add to home screen"]) {
                 target.tap()

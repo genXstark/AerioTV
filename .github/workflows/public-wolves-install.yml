@@ -23,9 +23,17 @@ jobs:
         run: command -v xcodegen >/dev/null || brew install xcodegen
       - name: Install and launch the HTTPS player
         run: python3 Scripts/InstallQA/run.py ${{ matrix.platform }} --production
+      - name: Save install diagnostics
+        if: failure() && matrix.platform != 'macOS'
+        run: |
+          mkdir -p "$RUNNER_TEMP/install-results/screens"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/install-results/iOS.xcresult" --output-path "$RUNNER_TEMP/install-results/screens" || true
+          xcrun simctl io booted screenshot "$RUNNER_TEMP/install-results/screens/last-screen.png" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: public-install-${{ matrix.platform }}
-          path: ${{ runner.temp }}/install-results/*.json
+          path: |
+            ${{ runner.temp }}/install-results/*.json
+            ${{ runner.temp }}/install-results/screens/
           retention-days: 4
