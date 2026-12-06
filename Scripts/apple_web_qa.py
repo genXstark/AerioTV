@@ -324,9 +324,9 @@ else:
     from boot_web_simulator import boot_simulator
     udid=os.environ.get('QA_SIMULATOR_UDID') or boot_simulator()
     # Exercise the browser and loopback network on a neutral page before opening
-    # a provider profile. A cold SpringBoard can acknowledge openurl before
-    # Safari is able to reach the host.
-    if provider:
+    # a review page. A cold SpringBoard can acknowledge openurl before Safari
+    # is able to reach the host, including on the offline catalogue demo.
+    if provider or '--dashboard' in sys.argv:
         for attempt, wait in enumerate((30, 60, 90)):
             if attempt == 2:
                 subprocess.run(sim + ['shutdown', udid], check=True, timeout=90,
