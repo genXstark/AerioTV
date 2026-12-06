@@ -24,19 +24,11 @@ jobs:
         run: |
           set -eu
           test -n "$QA_SITE_KEY" || { echo "The review fixture key is required"; exit 1; }
-          "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/web-qa.enc -out "$RUNNER_TEMP/qa-site.zip" -pass env:QA_SITE_KEY
-          echo "71d225478e4f5a191ab7785c26e19057cd8683badc4b9e68982c2509942ab37d  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
-          python3 - <<'PY'
-          import os, zipfile
-          from pathlib import Path
-          tmp=Path(os.environ['RUNNER_TEMP'])
-          with zipfile.ZipFile(tmp/'qa-site.zip') as zip:
-              for info in zip.infolist():
-                  if not info.is_dir():
-                      target=tmp/'qa-site'/info.filename.replace(chr(92),'/')
-                      target.parent.mkdir(parents=True,exist_ok=True)
-                      target.write_bytes(zip.read(info))
-          PY
+          "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/windows-web-review.enc -out "$RUNNER_TEMP/qa-bundle.zip" -pass env:QA_SITE_KEY
+          unzip -p "$RUNNER_TEMP/qa-bundle.zip" portable.zip > "$RUNNER_TEMP/qa-site.zip"
+          echo "de231eb9b15decba2b521cb82383e406d4db7a509e084873d787508490d9a59d  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
+          /usr/bin/ditto -x -k "$RUNNER_TEMP/qa-site.zip" "$RUNNER_TEMP/qa-site"
+          test -x "$RUNNER_TEMP/qa-site/Start on Mac.command"
       - name: Locate XcodeGen
         run: command -v xcodegen || brew install xcodegen
       - name: Verify Safari Add to Dock
