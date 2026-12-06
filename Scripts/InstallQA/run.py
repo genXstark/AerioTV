@@ -18,30 +18,34 @@ source=Path(__file__).resolve().parent
 temp=Path(os.environ['RUNNER_TEMP'])
 results=temp/'install-results'
 results.mkdir(exist_ok=True)
-witness=threading.Event()
-probe=None
-index=temp/'qa-site/site/index.html'
-original=index.read_bytes()
-path='/'+secrets.token_urlsafe(16)
-class Witness(BaseHTTPRequestHandler):
-    def do_GET(self):
-        if self.path==path:
-            witness.set()
-            self.send_response(204)
-        else: self.send_response(404)
-        self.end_headers()
-    def log_message(self,*args): pass
-probe=ThreadingHTTPServer(('127.0.0.1',0),Witness)
-threading.Thread(target=probe.serve_forever,daemon=True).start()
-condition = "true" if mac else "navigator.standalone || matchMedia('(display-mode: standalone)').matches"
-report=f"<script>if({condition}) new Image().src='http://127.0.0.1:{probe.server_port}{path}'</script>"
-index.write_bytes(original.replace(b'</body>',report.encode()+b'</body>'))
-if mac:
-    server=subprocess.Popen(['/bin/sh',str(temp/'qa-site/Start on Mac.command')],start_new_session=True)
-    url='http://127.0.0.1:8787/'
+public = '--production' in sys.argv
+if public:
+    url='https://play.wolvestv.com/'
 else:
-    server=subprocess.Popen([sys.executable,str(temp/'qa-site/serve.py'),'--port','18734'])
-    url='http://127.0.0.1:18734/'
+    witness=threading.Event()
+    probe=None
+    index=temp/'qa-site/site/index.html'
+    original=index.read_bytes()
+    path='/'+secrets.token_urlsafe(16)
+    class Witness(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path==path:
+                witness.set()
+                self.send_response(204)
+            else: self.send_response(404)
+            self.end_headers()
+        def log_message(self,*args): pass
+    probe=ThreadingHTTPServer(('127.0.0.1',0),Witness)
+    threading.Thread(target=probe.serve_forever,daemon=True).start()
+    condition = "true" if mac else "navigator.standalone || matchMedia('(display-mode: standalone)').matches"
+    report=f"<script>if({condition}) new Image().src='http://127.0.0.1:{probe.server_port}{path}'</script>"
+    index.write_bytes(original.replace(b'</body>',report.encode()+b'</body>'))
+    if mac:
+        server=subprocess.Popen(['/bin/sh',str(temp/'qa-site/Start on Mac.command')],start_new_session=True)
+        url='http://127.0.0.1:8787/'
+    else:
+        server=subprocess.Popen([sys.executable,str(temp/'qa-site/serve.py'),'--port','18734'])
+        url='http://127.0.0.1:18734/'
 def run(*args,**kw):
     subprocess.run(args,check=True,**kw)
 try:
@@ -54,7 +58,7 @@ try:
     else:raise RuntimeError('Review player did not start')
     if mac:
         run('open','-a','Safari',url)
-        if not witness.wait(45):
+        if not public and not witness.wait(45):
             raise RuntimeError('Safari did not render the player before Add to Dock')
         destination='platform=macOS'
     else:
@@ -69,10 +73,29 @@ try:
         root=Path(work)
         for sub,name in [('Host','Host.swift'),('Tests','InstallTests.swift')]:
             (root/sub).mkdir()
-            (root/sub/name).write_bytes((source/name).read_bytes())
+            content=(source/name).read_text()
+            if public and name=='Host.swift': content=content.replace('http://127.0.0.1:18734/',url)
+            if public and name=='InstallTests.swift':
+                checkpoint='// The host verifies that this URL starts in standalone mode after tapping the installed icon.'
+                assert checkpoint in content
+                content=content.replace(checkpoint, '''let deadline = Date().addingTimeInterval(60)
+        var renderedDashboard = false
+        while Date() < deadline {
+            if visibleWords(["Movie night", "Movies", "Series", "Playlist"]) != nil {
+                renderedDashboard = true
+                break
+            }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        XCTAssertTrue(renderedDashboard, "The launched Home Screen app did not display the player")''')
+            (root/sub/name).write_text(content)
         if not mac:
             (root/'Tests/IconLocator.swift').write_bytes((source/'IconLocator.swift').read_bytes())
-            (root/'Tests/WolvesReference.png').write_bytes((temp/'qa-site/site/icons/Icon-192.png').read_bytes())
+            if public:
+                with urllib.request.urlopen(url+'icons/Icon-192.png',timeout=15) as image:
+                    (root/'Tests/WolvesReference.png').write_bytes(image.read())
+            else:
+                (root/'Tests/WolvesReference.png').write_bytes((temp/'qa-site/site/icons/Icon-192.png').read_bytes())
         spec={'name':'InstallCheck','options':{'bundleIdPrefix':'local.wolves','deploymentTarget':{platform:'14.0' if mac else '17.0'}},
             'settings':{'base':{'SWIFT_VERSION':'5.0','GENERATE_INFOPLIST_FILE':'YES','CODE_SIGN_IDENTITY':'-'}},
             'targets':{'Host':{'type':'application','platform':platform,'sources':['Host']},
@@ -113,18 +136,22 @@ try:
                 raise RuntimeError('Installed web app did not register a running process')
             evidence.update(bundle=bundle.name, launched=True)
         else:
-            if not witness.wait(25):
+            if not public and not witness.wait(25):
                 raise RuntimeError('Home Screen icon did not open the review URL in standalone mode')
-            evidence.update(home_icon_launched=True, standalone_page_loaded=True)
+            evidence.update(home_icon_launched=True)
+            if public: evidence.update(dashboard_rendered_after_launch=True)
+            else: evidence.update(standalone_page_loaded=True)
+        evidence['url']=url
         (results/(platform+'.json')).write_text(json.dumps(evidence))
 finally:
-    if probe:
-        probe.shutdown()
-        probe.server_close()
-        index.write_bytes(original)
-    if mac:
-        import signal
-        os.killpg(server.pid,signal.SIGTERM)
-    else:
-        server.terminate()
-    server.wait(timeout=5)
+    if not public:
+        if probe:
+            probe.shutdown()
+            probe.server_close()
+            index.write_bytes(original)
+        if mac:
+            import signal
+            os.killpg(server.pid,signal.SIGTERM)
+        else:
+            server.terminate()
+        server.wait(timeout=5)

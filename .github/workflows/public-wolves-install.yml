@@ -1,0 +1,29 @@
+name: Wolves TV public Safari installation
+on:
+  workflow_dispatch:
+  push:
+    branches: [qa/premium-pwa-release-20261206]
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: macos-26
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [macOS, iOS]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install and launch the HTTPS player
+        run: python3 Scripts/InstallQA/run.py ${{ matrix.platform }} --production
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-install-${{ matrix.platform }}
+          path: ${{ runner.temp }}/install-results/*.json
+          retention-days: 4
