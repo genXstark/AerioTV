@@ -2,15 +2,18 @@
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
+import tempfile
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import unquote, urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener, urlopen
 
 ORIGIN = "https://play.wolvestv.com"
 DRIVER = "http://127.0.0.1:49321"
+LOCAL_DRIVER = build_opener(ProxyHandler({}))
 TITLES = {
     "Omega": ("omegatv.live", "Violent Night 2", "The New Adventures of Lucky Luke", "616094", "22623", "616121"),
     "Racoon": ("racteam.cc", "Diary of a Wimpy Kid", "Tulsa King", "362047", "181", "94034"),
@@ -21,7 +24,7 @@ def call(method, path, data=None, timeout=120):
     payload = json.dumps(data).encode() if data is not None else None
     request = Request(DRIVER + path, data=payload, method=method, headers={"Content-Type": "application/json"})
     try:
-        with urlopen(request, timeout=timeout) as response:
+        with LOCAL_DRIVER.open(request, timeout=timeout) as response:
             return json.load(response)["value"]
     except HTTPError as error:
         detail = json.load(error).get("value", {})
@@ -63,7 +66,7 @@ def measure(platform, cases, source, directory):
     caps = {"browserName": "Safari", "platformName": "iOS" if platform == "iphone" else "macOS"}
     if platform == "iphone":
         caps.update({"safari:useSimulator": True, "safari:deviceUDID": os.environ["QA_SIMULATOR_UDID"]})
-    session = call("POST", "/session", {"capabilities": {"alwaysMatch": caps}})
+    session = call("POST", "/session", {"capabilities": {"alwaysMatch": caps}}, timeout=190)
     prefix = "/session/" + session["sessionId"]
 
     def execute(script, args=None):
@@ -112,8 +115,8 @@ def measure(platform, cases, source, directory):
 
 def main():
     platform = sys.argv[1]
-    if platform not in ("iphone", "mac"):
-        raise SystemExit("Choose iphone or mac")
+    if platform not in ("iphone", "mac", "both"):
+        raise SystemExit("Choose iphone, mac or both")
     cases = json.loads(os.environ.pop("QA_CASES"))
     source = Path(__file__).with_name("safari_provider.js").read_text()
     get_access = "await (await fetch('/qa/access',{method:'POST',body:location.hash.slice(1)})).json()"
@@ -123,19 +126,34 @@ def main():
         store_result, "window.wolvesPlaybackResult = result")
     directory = Path(os.environ["RUNNER_TEMP"]) / "production-safari"
     directory.mkdir(exist_ok=True)
-    process = subprocess.Popen(["/usr/bin/safaridriver", "-p", "49321"],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        for _ in range(30):
-            try:
-                call("GET", "/status", timeout=3)
-                break
-            except (URLError, OSError):
-                time.sleep(1)
-        return measure(platform, cases, source, directory)
-    finally:
-        process.terminate()
-        process.wait(timeout=10)
+    subprocess.run(["open", "-a", "Safari", ORIGIN], check=True, timeout=35)
+    if platform != "mac":
+        subprocess.run(["xcrun", "simctl", "openurl", os.environ["QA_SIMULATOR_UDID"], ORIGIN],
+                       check=True, timeout=90)
+    with tempfile.TemporaryFile() as log:
+        process = subprocess.Popen(["/usr/bin/safaridriver", "-p", "49321"], stdout=log, stderr=log)
+        try:
+            start = time.monotonic()
+            while True:
+                if process.poll() is not None or time.monotonic() - start > 100:
+                    log.seek(0)
+                    raise RuntimeError("Safari driver startup failed: " + log.read().decode(errors="replace")[-600:])
+                try:
+                    with socket.create_connection(("127.0.0.1", 49321), timeout=1):
+                        break
+                except OSError:
+                    time.sleep(1)
+            passed = True
+            for target in (("mac", "iphone") if platform == "both" else (platform,)):
+                try:
+                    passed = measure(target, cases, source, directory) and passed
+                except (OSError, RuntimeError) as error:
+                    print(target, "Safari test failed:", str(error)[:500], flush=True)
+                    passed = False
+            return passed
+        finally:
+            process.terminate()
+            process.wait(timeout=10)
 
 
 if __name__ == "__main__":

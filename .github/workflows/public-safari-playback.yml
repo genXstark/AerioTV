@@ -23,15 +23,10 @@ jobs:
         run: |
           sudo /usr/bin/safaridriver --enable
           python3 Scripts/boot_web_simulator.py
-      - name: Verify the guide, live channel, movie and episode in iPhone Safari
+      - name: Verify both providers in Mac and iPhone Safari
         env:
           QA_CASES: ${{ secrets.QA_CASES }}
-        run: python3 Scripts/production_safari.py iphone
-      - name: Verify the same selections in Mac Safari
-        if: success() || failure()
-        env:
-          QA_CASES: ${{ secrets.QA_CASES }}
-        run: python3 Scripts/production_safari.py mac
+        run: python3 Scripts/production_safari.py both
       - uses: actions/upload-artifact@v4
         if: always()
         with:
