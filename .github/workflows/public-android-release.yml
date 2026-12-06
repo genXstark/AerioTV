@@ -45,5 +45,24 @@ jobs:
           unzip -q tools/review/android-toolchain.zip -d "$RUNNER_TEMP/wolves-toolchain"
           export WOLVES_QA_TOOLCHAIN_REPO="$RUNNER_TEMP/wolves-toolchain/m2"
           export WOLVES_PRODUCTION=1
-          ./gradlew --init-script tools/review/android-toolchain.gradle --no-daemon --max-workers=2 --console=plain -Pkotlin.daemon.jvmargs=-Xmx4g :app:testStandardDebugUnitTest :playback-core:core:testDebugUnitTest :playback-core:player-core:testDebugUnitTest :app:assembleStandardRelease :app:assembleX86_64Release
+          export WOLVES_TEST_MAVEN="$RUNNER_TEMP/wolves-test-maven"
+          runtime=org/robolectric/nativeruntime-dist-compat/1.0.20
+          artifact=nativeruntime-dist-compat-1.0.20
+          mkdir -p "$WOLVES_TEST_MAVEN/$runtime"
+          for extension in pom jar; do
+            curl --fail --silent --show-error --location "https://maven-central.storage-download.googleapis.com/maven2/$runtime/$artifact.$extension" -o "$WOLVES_TEST_MAVEN/$runtime/$artifact.$extension"
+          done
+          echo "f25c88ce3a02c5f88cf2fb474c2e9c220ec5fa7ba3ac3deeef3d6d26d7861385  $WOLVES_TEST_MAVEN/$runtime/$artifact.jar" | sha256sum -c -
+          echo "6ed047e73f94de759b41f00a731f3f21a627881561262f74110a59273b238362  $WOLVES_TEST_MAVEN/$runtime/$artifact.pom" | sha256sum -c -
+          cat > "$RUNNER_TEMP/wolves-runtime.gradle" <<'GRADLE'
+          settingsEvaluated { settings ->
+              settings.dependencyResolutionManagement.repositories.exclusiveContent {
+                  forRepository {
+                      maven { url = new File(System.getenv('WOLVES_TEST_MAVEN')).toURI() }
+                  }
+                  filter { includeModule('org.robolectric', 'nativeruntime-dist-compat') }
+              }
+          }
+          GRADLE
+          ./gradlew --init-script tools/review/android-toolchain.gradle --init-script "$RUNNER_TEMP/wolves-runtime.gradle" --no-daemon --max-workers=2 --console=plain -Pkotlin.daemon.jvmargs=-Xmx4g :app:testStandardDebugUnitTest :playback-core:core:testDebugUnitTest :playback-core:player-core:testDebugUnitTest :app:assembleStandardRelease :app:assembleX86_64Release
           python3 tools/review/verify_build.py
