@@ -56,10 +56,13 @@ jobs:
           echo "6ed047e73f94de759b41f00a731f3f21a627881561262f74110a59273b238362  $WOLVES_TEST_MAVEN/$runtime/$artifact.pom" | sha256sum -c -
           cat > "$RUNNER_TEMP/wolves-runtime.gradle" <<'GRADLE'
           settingsEvaluated { settings ->
-              settings.dependencyResolutionManagement.repositories.exclusiveContent {
-                  forRepository {
-                      maven { url = new File(System.getenv('WOLVES_TEST_MAVEN')).toURI() }
-                  }
+              def repositories = settings.dependencyResolutionManagement.repositories
+              def runtimeMirror = repositories.maven {
+                  name = 'VerifiedRobolectricRuntime'
+                  url = new File(System.getenv('WOLVES_TEST_MAVEN')).toURI()
+              }
+              repositories.exclusiveContent {
+                  forRepositories(runtimeMirror)
                   filter { includeModule('org.robolectric', 'nativeruntime-dist-compat') }
               }
           }
