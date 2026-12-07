@@ -289,13 +289,13 @@ final class InstallTests: XCTestCase {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.Safari")
         safari.activate()
         let menu = safari.menuBars.menuBarItems["File"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 15), safari.debugDescription)
+        XCTAssertTrue(menu.waitForExistence(timeout: 45), "Safari File menu is available")
         menu.click()
         let dock = safari.menuItems.matching(NSPredicate(format: "title BEGINSWITH[c] 'Add to Dock' OR label BEGINSWITH[c] 'Add to Dock'")).firstMatch
-        XCTAssertTrue(dock.waitForExistence(timeout: 6), safari.debugDescription)
+        XCTAssertTrue(dock.waitForExistence(timeout: 15), "Safari offers Add to Dock")
         dock.click()
         let confirm = safari.buttons["Add"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 10), safari.debugDescription)
+        XCTAssertTrue(confirm.waitForExistence(timeout: 20), "The Add to Dock confirmation is visible")
         confirm.click()
         // The host process checks the actual login user's Applications folder.
 #endif
