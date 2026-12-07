@@ -106,6 +106,8 @@ try:
               'InstallTests':{'type':'bundle.ui-testing','platform':platform,'sources':['Tests'],
                 'dependencies':[{'target':'Host'}],'settings':{'base':{'TEST_TARGET_NAME':'Host'}}}},
             'schemes':{'InstallCheck':{'build':{'targets':{'Host':'all'}},'test':{'targets':['InstallTests']}}}}
+        if public and device_kind == 'iOS':
+            spec['schemes']['InstallCheck']['test']['environmentVariables'] = {'WOLVES_HOST_ICON_TAP': '1'}
         (root/'project.json').write_text(json.dumps(spec))
         run('xcodegen','generate','--spec','project.json',cwd=root)
         test = ['xcodebuild','test','-project','InstallCheck.xcodeproj','-scheme','InstallCheck','-destination',destination,

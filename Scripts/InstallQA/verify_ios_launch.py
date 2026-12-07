@@ -1,5 +1,6 @@
 """Verify a simulator Home Screen launch independently of XCTest waiting on SpringBoard."""
 from pathlib import Path
+import json
 import os
 import re
 import signal
@@ -20,11 +21,25 @@ function run(args) {
         throw new Error('Vision could not read the simulator screen');
     }
     const lines = [];
+    const icons = [];
     for (let index = 0; index < recognizer.results.count; index++) {
         const observation = recognizer.results.objectAtIndex(index);
         const candidates = observation.topCandidates(1);
-        if (candidates.count > 0) lines.push(ObjC.unwrap(candidates.firstObject.string));
+        if (!candidates.count) continue;
+        const text = ObjC.unwrap(candidates.firstObject.string);
+        lines.push(text);
+        if (args[1] === 'icon' && /^wolves\s*tv$/i.test(text.trim())) {
+            try {
+                const box = observation.boundingBox;
+                const x = box.origin.x + box.size.width / 2;
+                const y = 1 - box.origin.y - box.size.height / 2;
+                if (Number.isFinite(x) && Number.isFinite(y)) icons.push([x, y]);
+            } catch (_) {
+                // AXe can also address a visible Home Screen icon by its name.
+            }
+        }
     }
+    if (args[1] === 'icon') return JSON.stringify({lines, icons});
     return lines.join('\n');
 }
 '''
@@ -44,6 +59,39 @@ def dashboard_visible(udid, results, reader):
             and "add to home screen" not in words)
 
 
+def tap_home_icon(udid, results, reader, size):
+    image = reader.parent / "current-home.png"
+    capture = subprocess.run(["xcrun", "simctl", "io", udid, "screenshot", str(image)],
+                             capture_output=True, timeout=35)
+    if capture.returncode:
+        return False
+    screen = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", str(reader), str(image), "icon"],
+                            capture_output=True, text=True, timeout=35)
+    if screen.returncode:
+        return False
+    observed = json.loads(screen.stdout)
+    labels = {line.strip().casefold() for line in observed["lines"]}
+    landmarks = {"fitness", "watch", "contacts", "files", "utilities", "shortcuts", "health", "passwords"}
+    if len(landmarks & labels) < 2:
+        if any("wolvestv.com" in line for line in labels) and "playlist" in labels and "add to home screen" not in labels:
+            subprocess.run(["axe", "button", "home", "--udid", udid], capture_output=True, timeout=20)
+        return False
+    if not ({"wolves tv", "wolvestv"} & labels):
+        return False
+    options = [["--label", "Wolves TV"]]
+    if observed["icons"]:
+        x, y = max(observed["icons"], key=lambda point: point[1])
+        if 0 < x < 1 and 0.04 < y < 1:
+            options.insert(0, ["-x", str(round(x * size[0])), "-y", str(round(y * size[1] - 28))])
+    for target in options:
+        touch = subprocess.run(["axe", "tap", *target, "--udid", udid], capture_output=True, timeout=20)
+        if touch.returncode == 0:
+            (results / "mobile-home-icon.png").write_bytes(image.read_bytes())
+            print("Tapped the visible Wolves TV icon on the simulator Home Screen", flush=True)
+            return True
+    return False
+
+
 def run_mobile_test(args, project, udid, results):
     reader = project / "read-dashboard.js"
     reader.write_text(OCR)
@@ -51,22 +99,35 @@ def run_mobile_test(args, project, udid, results):
     # now-backgrounded SpringBoard. Observe the named native icon tap and
     # the dashboard on the simulator screen from the host in that case.
     tapped = threading.Event()
+    screen_size = None
     proc = subprocess.Popen(args, cwd=project, start_new_session=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
     def monitor():
+        nonlocal screen_size
         for line in proc.stdout:
             print(line, end="", flush=True)
+            size = re.search(r"Host opening installed Wolves TV icon at screen size (\d+)x(\d+)", line)
+            if size:
+                screen_size = tuple(map(int, size.groups()))
             if 'Tapping the installed Wolves TV Home Screen icon' in line or 'Tap "Wolves TV" Icon' in line:
                 tapped.set()
 
     thread = threading.Thread(target=monitor, daemon=True)
     thread.start()
     deadline = time.monotonic() + 790
+    last_host_touch = 0.0
     try:
         while proc.poll() is None:
             if time.monotonic() >= deadline:
                 raise TimeoutError("The simulator installation did not finish")
+            if screen_size is not None and not tapped.is_set():
+                try:
+                    if tap_home_icon(udid, results, reader, screen_size):
+                        last_host_touch = time.monotonic()
+                        tapped.set()
+                except subprocess.TimeoutExpired:
+                    pass
             if tapped.wait(3):
                 time.sleep(2)
                 try:
@@ -75,7 +136,9 @@ def run_mobile_test(args, project, udid, results):
                     continue
                 if visible:
                     print("Confirmed the SpringBoard icon tap and the standalone Wolves TV dashboard", flush=True)
-                    return "SpringBoard icon and simulator screen"
+                    return "Simulator touch input and standalone dashboard" if screen_size else "SpringBoard icon and simulator screen"
+                if last_host_touch and time.monotonic() - last_host_touch > 18:
+                    tapped.clear()
         if proc.returncode:
             raise subprocess.CalledProcessError(proc.returncode, args)
         return "XCTest"

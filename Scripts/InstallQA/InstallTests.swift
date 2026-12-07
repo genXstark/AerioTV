@@ -57,6 +57,7 @@ final class InstallTests: XCTestCase {
         // A new Safari profile can display its first-use tip over More. Tapping neutral
         // page text dismisses it. Tapping the toolbar by its measured frame also
         // avoids XCTest attempting to scroll a fixed toolbar into view.
+        let displaySize = UIScreen.main.bounds.size
         let tablet = UIDevice.current.userInterfaceIdiom == .pad || safari.frame.width > 700
         let toolbarShare = safari.buttons["ShareButton"].firstMatch
         if tablet && toolbarShare.waitForExistence(timeout: 12) &&
@@ -233,7 +234,7 @@ final class InstallTests: XCTestCase {
         }
         func installedIconIsVisible() -> Bool {
             if homeScreenIconCaption() != nil { return true }
-            if board.state == .runningForeground && icon.exists && icon.isHittable { return true }
+            if tablet && board.state == .runningForeground && icon.exists && icon.isHittable { return true }
             // Safari may retain its confirmation controls after SpringBoard displays the new icon.
             // Require a Home Screen landmark as well as this app's artwork.
             guard visibleWords(["fitness", "watch", "contacts", "files", "utilities", "app library"], owner: board) != nil,
@@ -264,6 +265,14 @@ final class InstallTests: XCTestCase {
                     lastTap = Date()
                 }
             }
+            // On hosted iPhones, querying the just-created SpringBoard AX icon
+            // can crash XCTest. The host taps its visible caption on the real screen.
+            if lastTap != nil && ProcessInfo.processInfo.environment["WOLVES_HOST_ICON_TAP"] == "1" {
+                print("Host opening installed Wolves TV icon at screen size \(Int(displaySize.width))x\(Int(displaySize.height))")
+                Thread.sleep(forTimeInterval: 180)
+                XCTFail("The host did not confirm the installed dashboard")
+                return
+            }
             Thread.sleep(forTimeInterval: 0.5)
         }
         if !confirmed {
@@ -289,7 +298,7 @@ final class InstallTests: XCTestCase {
                     launched = true
                     break
                 }
-                if icon.exists && icon.isHittable {
+                if tablet && icon.exists && icon.isHittable {
                     print("Tapping the installed Wolves TV Home Screen icon")
                     icon.tap()
                     launched = true
