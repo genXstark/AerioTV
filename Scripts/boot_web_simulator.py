@@ -9,7 +9,12 @@ def boot_simulator(family="iPhone"):
     sim = ["xcrun", "simctl"]
     inventory = subprocess.check_output(sim + ["list", "devices", "available", "-j"], timeout=210)
     devices = json.loads(inventory)["devices"]
-    for runtime, group in reversed(list(devices.items())):
+    runtimes = list(reversed(devices.items()))
+    preferred = os.environ.get("WOLVES_IOS_RUNTIME")
+    if preferred:
+        suffix = "iOS-" + preferred.replace(".", "-")
+        runtimes.sort(key=lambda item: not item[0].endswith(suffix))
+    for runtime, group in runtimes:
         if "iOS" in runtime:
             device = next((item for item in group if family in item["name"]), None)
             if device is not None:

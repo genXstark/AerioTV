@@ -82,18 +82,9 @@
       metrics.player=engine?'hls.js':'Safari';
       const pos=video.currentTime;
       let frames=0,prev=performance.now(),gap=0,waits=0,id,waitAt=null,waitMs=0;
-      let oldPixels=null,changes=0,pixelReadable=false;
-      const canvas=document.createElement('canvas'); canvas.width=16;canvas.height=9;
-      const context=canvas.getContext('2d',{willReadFrequently:true});
-      const pixelTimer=setInterval(()=>{
-        try {
-          context.drawImage(video,0,0,16,9);
-          const pixels=context.getImageData(0,0,16,9).data;pixelReadable=true;
-          if(oldPixels){let different=0;for(let i=0;i<pixels.length;i+=4) if(Math.abs(oldPixels[i]-pixels[i])>8)different++;
-            if(different>=4)changes++;}
-          oldPixels=pixels;
-        } catch { clearInterval(pixelTimer) }
-      },150);
+      // Sampling a canvas forces a synchronous GPU readback on Safari. Count
+      // presented frames without interrupting the decoder during the timed test.
+      const qualityBefore = video.getVideoPlaybackQuality?.();
       const frame=now=>{frames++;gap=Math.max(gap,now-prev);prev=now;id=video.requestVideoFrameCallback(frame)};
       const wait=()=>{if(waitAt===null){waits++;waitAt=performance.now()}};
       const resume=()=>{if(waitAt!==null){waitMs+=performance.now()-waitAt;waitAt=null}};
@@ -105,9 +96,14 @@
       video.addEventListener('loadedmetadata',observeFrames);
       observeFrames();
       await sleep(kind==='live'?30000:12000);
-      clearInterval(pixelTimer);video.removeEventListener('loadedmetadata',observeFrames);resume();video.removeEventListener('waiting',wait);video.removeEventListener('playing',resume);video.cancelVideoFrameCallback(id);
+      video.removeEventListener('loadedmetadata',observeFrames);resume();video.removeEventListener('waiting',wait);video.removeEventListener('playing',resume);video.cancelVideoFrameCallback(id);
       gap=Math.max(gap,performance.now()-prev);
-      Object.assign(metrics,{frames,waits,wait_ms:Math.round(waitMs),changed_picture_samples:pixelReadable?changes:null,max_observed_frame_gap_ms:Math.round(gap),media_seconds:+(video.currentTime-pos).toFixed(2)});
+      Object.assign(metrics,{frames,waits,wait_ms:Math.round(waitMs),max_observed_frame_gap_ms:Math.round(gap),media_seconds:+(video.currentTime-pos).toFixed(2)});
+      const qualityAfter = video.getVideoPlaybackQuality?.();
+      if (qualityBefore && qualityAfter) {
+        metrics.decoded_frames = qualityAfter.totalVideoFrames - qualityBefore.totalVideoFrames;
+        metrics.dropped_frames = qualityAfter.droppedVideoFrames - qualityBefore.droppedVideoFrames;
+      }
       if(frames<10||waits>0||metrics.media_seconds<(kind==='live'?27:10))metrics.failed=true;
       if (kind === 'movie' && window.wolvesCaptions) {
         const caption = await checkSubtitles().catch(() => ({failed:true}));

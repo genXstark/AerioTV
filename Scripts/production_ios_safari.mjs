@@ -21,14 +21,17 @@ for await (const chunk of process.stdin) contents += chunk;
 const input = JSON.parse(contents);
 const address = origin + '/?check=iphone&test=' + Date.now();
 let attached = false;
+let stage = 'opening Mobile Safari';
 try {
   execFileSync('xcrun', ['simctl', 'openurl', udid, address], {timeout: 90000});
+  stage = 'connecting to Web Inspector';
   for (let attempt = 0; attempt < 3 && !attached; attempt++) {
     const apps = await driver.connect(30000);
     if (apps && Object.keys(apps).length) attached = true;
     else { await driver.disconnect(); await wait(1000); }
   }
   if (!attached) throw new Error('Mobile Safari did not connect to Web Inspector');
+  stage = 'finding the production tab';
   let page;
   for (let n = 0; n < 18 && !page; n++) {
     page = (await driver.selectApp(address)).find(item => item.title === 'Wolves TV' && item.url === address);
@@ -36,8 +39,10 @@ try {
   }
   if (!page) throw new Error('The production Wolves TV tab did not load');
   const [appId, pageId] = String(page.id).split('.').map(Number);
+  stage = 'attaching to the production tab';
   await driver.selectPage(appId, pageId);
   if (await execute('return location.origin') !== origin) throw new Error('The test tab has the wrong origin');
+  stage = 'measuring the production player';
   await execute(input.source, [input.profile]);
   const deadline = Date.now() + 245000;
   let result;
@@ -52,6 +57,11 @@ try {
   result.ios = version;
   result.client = 'Mobile Safari';
   await writeFile(process.argv[2], JSON.stringify(result, null, 2));
+} catch {
+  await writeFile(process.argv[2], JSON.stringify({
+    origin, platform: 'iphone', service: input.service, failed_stage: stage
+  }));
+  process.exitCode = 1;
 } finally {
   if (attached) {
     await execute("document.getElementById('stop')?.click(); localStorage.clear(); sessionStorage.clear()").catch(() => {});

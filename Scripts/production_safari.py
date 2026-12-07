@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import unquote, urlencode, urlsplit
+from urllib.parse import unquote, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener, urlopen
 
 ORIGIN = "https://play.wolvestv.com"
@@ -46,11 +46,13 @@ def account(cases, service):
 
 
 def slot_available(profile):
-    params = urlencode({"username": profile["user"], "password": profile["password"]})
+    # Use the same public HTTPS origin and provider egress as the actual player.
+    body = json.dumps({"origin": profile["base"],
+                       "params": {"username": profile["user"], "password": profile["password"]}}).encode()
     deadline = time.monotonic() + 120
     while True:
-        request = Request(profile["base"] + "/player_api.php?" + params + "&_=" + str(time.time_ns()),
-                          headers={"Cache-Control": "no-cache", "User-Agent": "WolvesTV/1"})
+        request = Request(ORIGIN + "/_local/catalog", data=body,
+                          headers={"Content-Type": "application/json", "Origin": ORIGIN, "Cache-Control": "no-cache"})
         with urlopen(request, timeout=15) as response:
             info = json.load(response)["user_info"]
         if str(info.get("auth")) != "1" or info.get("status") != "Active":
@@ -137,7 +139,7 @@ def inspect_iphone(cases, source, directory):
             run = subprocess.run(["node", str(client), str(out)], env=environment,
                                  input=json.dumps({"source":source,"profile":profile,"service":name}),
                                  text=True, capture_output=True, timeout=360)
-            if run.returncode or not out.is_file():
+            if not out.is_file():
                 raise RuntimeError("Mobile Safari inspector could not complete the UI sample")
             result = json.loads(out.read_text())
         except (OSError, ValueError, KeyError, RuntimeError, subprocess.TimeoutExpired) as error:
