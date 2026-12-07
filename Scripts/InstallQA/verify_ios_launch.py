@@ -8,24 +8,24 @@ import threading
 import time
 
 OCR = r'''
-#import <Foundation/Foundation.h>
-#import <Vision/Vision.h>
-#include <stdio.h>
+ObjC.import('Foundation');
+ObjC.import('Vision');
 
-int main(int argc, const char *argv[]) {
-    @autoreleasepool {
-        if (argc != 2) return 2;
-        NSURL *image = [NSURL fileURLWithPath:[NSString stringWithUTF8String:argv[1]]];
-        VNRecognizeTextRequest *request = [[VNRecognizeTextRequest alloc] init];
-        request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
-        VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithURL:image options:@{}];
-        if (![handler performRequests:@[request] error:nil]) return 1;
-        for (VNRecognizedTextObservation *line in request.results) {
-            VNRecognizedText *candidate = [line topCandidates:1].firstObject;
-            if (candidate) puts(candidate.string.UTF8String);
-        }
+function run(args) {
+    const imageURL = $.NSURL.fileURLWithPath(args[0]);
+    const recognizer = $.VNRecognizeTextRequest.alloc.init;
+    const handler = $.VNImageRequestHandler.alloc.initWithURLOptions(imageURL, $.NSDictionary.dictionary);
+    const error = Ref();
+    if (!handler.performRequestsError($.NSArray.arrayWithObject(recognizer), error)) {
+        throw new Error('Vision could not read the simulator screen');
     }
-    return 0;
+    const lines = [];
+    for (let index = 0; index < recognizer.results.count; index++) {
+        const observation = recognizer.results.objectAtIndex(index);
+        const candidates = observation.topCandidates(1);
+        if (candidates.count > 0) lines.push(ObjC.unwrap(candidates.firstObject.string));
+    }
+    return lines.join('\n');
 }
 '''
 
@@ -36,24 +36,17 @@ def dashboard_visible(udid, results, reader):
                              capture_output=True, timeout=70)
     if capture.returncode:
         return False
-    observed = subprocess.run([str(reader), str(image)], capture_output=True, text=True, timeout=35)
+    observed = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", str(reader), str(image)],
+                              capture_output=True, text=True, timeout=35)
     words = re.sub(r"\W+", " ", observed.stdout.casefold())
     return (observed.returncode == 0 and "movie night" in words and "continue watching" in words
             and "playlist" in words and "wolvestv com" not in words
             and "add to home screen" not in words)
 
 
-def build_dashboard_reader(directory):
-    reader_source = directory / "ReadDashboard.m"
-    reader_source.write_text(OCR)
-    reader = directory / "read-dashboard"
-    subprocess.run(["xcrun", "--sdk", "macosx", "clang", "-fobjc-arc", "-framework", "Foundation",
-                    "-framework", "Vision", str(reader_source), "-o", str(reader)],
-                   check=True, timeout=300)
-    return reader
-
-
-def run_iphone_test(args, project, udid, results, reader):
+def run_iphone_test(args, project, udid, results):
+    reader = project / "read-dashboard.js"
+    reader.write_text(OCR)
     # A tap can finish on the iPhone while XCTest waits forever for the
     # now-backgrounded SpringBoard. Observe the named native icon tap and
     # the dashboard on the simulator screen from the host in that case.

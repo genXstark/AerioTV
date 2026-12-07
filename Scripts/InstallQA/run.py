@@ -65,11 +65,6 @@ try:
     else:
         sys.path.insert(0, str(source.parent))
         from boot_web_simulator import boot_simulator
-        if public and device_kind == 'iOS':
-            # Compile against the host SDK before the simulator starts competing
-            # for the runner's CPU and memory. The image check itself runs after launch.
-            from verify_ios_launch import build_dashboard_reader, run_iphone_test
-            dashboard_reader = build_dashboard_reader(temp)
         udid = boot_simulator('iPad' if device_kind=='iPad' else 'iPhone')
         # The test opens Safari via the host app's button. A second cold launch
         # here can hang before XCTest even starts on a hosted Intel simulator.
@@ -117,7 +112,8 @@ try:
                 '-parallel-testing-enabled','NO','-resultBundlePath',str(results/(platform+'.xcresult'))]
         evidence = {'platform': device_kind, 'installed': True}
         if public and device_kind == 'iOS':
-            evidence['verification'] = run_iphone_test(test,root,udid,results,dashboard_reader)
+            from verify_ios_launch import run_iphone_test
+            evidence['verification'] = run_iphone_test(test,root,udid,results)
         else:
             run(*test,cwd=root,timeout=790)
         if mac:
