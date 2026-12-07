@@ -93,8 +93,11 @@ try:
         if not mac:
             (root/'Tests/IconLocator.swift').write_bytes((source/'IconLocator.swift').read_bytes())
             if public:
-                with urllib.request.urlopen(url+'icons/Icon-192.png',timeout=15) as image:
-                    (root/'Tests/WolvesReference.png').write_bytes(image.read())
+                # Compare the installed icon with the artwork shipped in the release.
+                reference = source / 'WolvesReference.png'
+                if not reference.is_file():
+                    reference = source.parents[2] / 'web/site/icons/Icon-192.png'
+                (root/'Tests/WolvesReference.png').write_bytes(reference.read_bytes())
             else:
                 (root/'Tests/WolvesReference.png').write_bytes((temp/'qa-site/site/icons/Icon-192.png').read_bytes())
         spec={'name':'InstallCheck','options':{'bundleIdPrefix':'local.wolves','deploymentTarget':{platform:'14.0' if mac else '17.0'}},

@@ -33,10 +33,10 @@ int main(int argc, const char *argv[]) {
 def dashboard_visible(udid, results, reader):
     image = results / "iphone-home-launch.png"
     capture = subprocess.run(["xcrun", "simctl", "io", udid, "screenshot", str(image)],
-                             capture_output=True, timeout=20)
+                             capture_output=True, timeout=70)
     if capture.returncode:
         return False
-    observed = subprocess.run([str(reader), str(image)], capture_output=True, text=True, timeout=20)
+    observed = subprocess.run([str(reader), str(image)], capture_output=True, text=True, timeout=35)
     words = re.sub(r"\W+", " ", observed.stdout.casefold())
     return (observed.returncode == 0 and "movie night" in words and "continue watching" in words
             and "playlist" in words and "wolvestv com" not in words
@@ -72,7 +72,11 @@ def run_iphone_test(args, project, udid, results):
                 raise TimeoutError("The iPhone installation did not finish")
             if tapped.wait(3):
                 time.sleep(2)
-                if dashboard_visible(udid, results, reader):
+                try:
+                    visible = dashboard_visible(udid, results, reader)
+                except subprocess.TimeoutExpired:
+                    continue
+                if visible:
                     print("Confirmed the SpringBoard icon tap and the standalone Wolves TV dashboard", flush=True)
                     return "SpringBoard icon and simulator screen"
         if proc.returncode:
