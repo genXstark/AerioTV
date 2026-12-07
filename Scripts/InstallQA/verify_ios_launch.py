@@ -4,6 +4,7 @@ import json
 import os
 import re
 import signal
+import struct
 import subprocess
 import threading
 import time
@@ -79,12 +80,19 @@ def tap_home_icon(udid, results, reader, size):
     if not ({"wolves tv", "wolvestv"} & labels):
         return False
     options = [["--label", "Wolves TV"]]
-    if observed["icons"]:
+    with image.open("rb") as screenshot:
+        screenshot.seek(16)
+        pixel_width, pixel_height = struct.unpack(">II", screenshot.read(8))
+    matching_screen = size[1] > 0 and abs(size[0] / size[1] - pixel_width / pixel_height) < 0.015
+    if observed["icons"] and matching_screen:
         x, y = max(observed["icons"], key=lambda point: point[1])
         if 0 < x < 1 and 0.04 < y < 1:
             options.insert(0, ["-x", str(round(x * size[0])), "-y", str(round(y * size[1] - 28))])
     for target in options:
-        touch = subprocess.run(["axe", "tap", *target, "--udid", udid], capture_output=True, timeout=20)
+        try:
+            touch = subprocess.run(["axe", "tap", *target, "--udid", udid], capture_output=True, timeout=20)
+        except subprocess.TimeoutExpired:
+            continue
         if touch.returncode == 0:
             (results / "mobile-home-icon.png").write_bytes(image.read_bytes())
             print("Tapped the visible Wolves TV icon on the simulator Home Screen", flush=True)

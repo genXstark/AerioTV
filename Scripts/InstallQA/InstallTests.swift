@@ -57,7 +57,9 @@ final class InstallTests: XCTestCase {
         // A new Safari profile can display its first-use tip over More. Tapping neutral
         // page text dismisses it. Tapping the toolbar by its measured frame also
         // avoids XCTest attempting to scroll a fixed toolbar into view.
-        let displaySize = UIScreen.main.bounds.size
+        // The UI test runner can report a 320-by-480 compatibility window.
+        // Safari's full-screen accessibility frame uses the simulator's touch coordinates.
+        let displaySize = safari.frame.size
         let tablet = UIDevice.current.userInterfaceIdiom == .pad || safari.frame.width > 700
         let toolbarShare = safari.buttons["ShareButton"].firstMatch
         if tablet && toolbarShare.waitForExistence(timeout: 12) &&
