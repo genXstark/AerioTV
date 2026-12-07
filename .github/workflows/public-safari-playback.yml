@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [qa/android-distribution-20261206]
-    paths: [.github/workflows/public-safari-playback.yml, Scripts/production_safari.py, Scripts/safari_provider.js, Scripts/production_ios_safari.mjs]
+    paths: [.github/workflows/public-safari-playback.yml, Scripts/production_safari.py, Scripts/safari_provider.js, Scripts/production_ios_safari.mjs, Scripts/boot_web_simulator.py]
 permissions:
   contents: read
 concurrency:
