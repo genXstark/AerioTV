@@ -79,7 +79,7 @@
         return playing && metrics.first_frame_ms!==undefined;
       },25000);
       metrics.compatible_hls=Boolean(localKey);
-      metrics.player=engine?'hls.js':'Safari';
+      metrics.player=typeof transportPlayer !== 'undefined' && transportPlayer ? 'mpegts.js' : engine ? 'hls.js' : 'Safari';
       const pos=video.currentTime;
       if (kind === 'movie') {
         const box = video.getBoundingClientRect();
@@ -151,7 +151,7 @@
         if(video.buffered.start(n)<=video.currentTime && video.buffered.end(n)>=video.currentTime)
           metrics.buffered_ahead_s=+(video.buffered.end(n)-video.currentTime).toFixed(2);
       }
-      metrics.final_player=engine?'hls.js':'Safari';
+      metrics.final_player=typeof transportPlayer !== 'undefined' && transportPlayer ? 'mpegts.js' : engine ? 'hls.js' : 'Safari';
       metrics.compatible_edition=Boolean(playingEntry?.compatibleEdition);
       metrics.original_route=video.currentSrc.endsWith('/original.mp4')?'MP4':video.currentSrc.endsWith('/provider.m3u8')?'provider HLS':null;
       if(firstPicture!==null)video.cancelVideoFrameCallback(firstPicture);
