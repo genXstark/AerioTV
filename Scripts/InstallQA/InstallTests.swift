@@ -17,7 +17,11 @@ final class InstallTests: XCTestCase {
             if library.exists && library.isHittable { break }
             host.activate()
             open.tap()
-            XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 55), safari.debugDescription)
+            if !safari.wait(for: .runningForeground, timeout: 12) {
+                // A newly booted simulator can leave the launcher in front of the opened tab.
+                safari.activate()
+            }
+            XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 35), "Safari came to the foreground")
             let limit = Date().addingTimeInterval(45)
             repeat {
                 if library.waitForExistence(timeout: 2) && library.isHittable { break }
