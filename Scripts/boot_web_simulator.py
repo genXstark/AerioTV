@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 
 
 def boot_simulator(family="iPhone"):
@@ -44,8 +45,19 @@ def boot_simulator(family="iPhone"):
         if "current state: Booted" not in boot.stderr:
             raise RuntimeError("iPhone boot failed: " + boot.stderr.strip())
         subprocess.run(sim + ["bootstatus", udid], check=True, timeout=600, stdout=subprocess.DEVNULL)
-    subprocess.run(["open", "-a", str(Path(developer) / "Applications/Simulator.app"),
-                    "--args", "-CurrentDeviceUDID", udid], check=True, timeout=60)
+    try:
+        subprocess.run(["open", "-a", str(Path(developer) / "Applications/Simulator.app"),
+                        "--args", "-CurrentDeviceUDID", udid], check=True, timeout=60)
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError):
+        # The device may already be usable while macOS is still opening its window.
+        # Check the actual simulator display before handing it to XCTest or Safari.
+        with tempfile.TemporaryDirectory() as temp:
+            frame = Path(temp) / "screen.png"
+            subprocess.run(sim + ["io", udid, "screenshot", str(frame)], check=True, timeout=120)
+            with frame.open("rb") as image:
+                if image.read(8) != b"\x89PNG\r\n\x1a\n":
+                    raise RuntimeError("The booted simulator did not provide a screen image")
+        print("Confirmed the booted simulator display while its host window was opening", flush=True)
     print(f"{device['name']} booted on {runtime}", flush=True)
     return udid
 
