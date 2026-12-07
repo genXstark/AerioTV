@@ -77,7 +77,13 @@
         const playing=video.readyState>=2&&!video.paused&&video.currentTime>0;
         if(playing && metrics.ready_ms===undefined)metrics.ready_ms=Math.round(performance.now()-start);
         return playing && metrics.first_frame_ms!==undefined;
-      },25000);
+      },45000);
+      // Keep the existing 25-second startup check and capture the actual timing
+      // when a late first frame arrives during the player's fallback.
+      if (Math.max(metrics.first_frame_ms, metrics.ready_ms) > 25000) {
+        metrics.failed = true;
+        metrics.slow_start = true;
+      }
       metrics.compatible_hls=Boolean(localKey);
       metrics.player=typeof transportPlayer !== 'undefined' && transportPlayer ? 'mpegts.js' : engine ? 'hls.js' : 'Safari';
       const pos=video.currentTime;

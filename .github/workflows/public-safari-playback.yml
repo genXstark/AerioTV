@@ -16,7 +16,7 @@ jobs:
       max-parallel: 1
       matrix:
         platform: [mac, iphone]
-    runs-on: macos-15-intel
+    runs-on: ${{ matrix.platform == 'iphone' && 'macos-15' || 'macos-15-intel' }}
     env:
       WOLVES_IOS_RUNTIME: '18.5'
     timeout-minutes: 40

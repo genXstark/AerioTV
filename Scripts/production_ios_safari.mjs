@@ -13,10 +13,7 @@ if (!socketPath || !(await stat(socketPath)).isSocket()) {
 }
 const version = execFileSync('xcrun', ['simctl', 'getenv', udid, 'SIMULATOR_RUNTIME_VERSION'],
   {encoding: 'utf8', timeout: 30000}).trim();
-if (process.argv[2] === '--check-simulator') {
-  console.log('Mobile Safari Web Inspector socket ready on iOS ' + version);
-  process.exit(0);
-}
+const checkingSimulator = process.argv[2] === '--check-simulator';
 const createInspector = () => createRemoteDebugger({
   bundleId: 'com.apple.mobilesafari', isSafari: true, platformVersion: version, socketPath,
   garbageCollectOnExecute: false, logAllCommunication: false, logAllCommunicationHexDump: false,
@@ -24,9 +21,12 @@ const createInspector = () => createRemoteDebugger({
 }, false);
 let driver;
 const execute = (script, args = []) => driver.executeAtom('execute_script', [script, args]);
-let contents = '';
-for await (const chunk of process.stdin) contents += chunk;
-const input = JSON.parse(contents);
+let input;
+if (!checkingSimulator) {
+  let contents = '';
+  for await (const chunk of process.stdin) contents += chunk;
+  input = JSON.parse(contents);
+}
 const address = origin + '/?check=iphone&test=' + Date.now();
 let attached = false;
 let stage = 'opening Mobile Safari';
@@ -49,39 +49,62 @@ try {
   if (!attached) throw new Error('Mobile Safari did not connect to Web Inspector');
   stage = 'finding the production tab';
   let page;
-  for (let n = 0; n < 18 && !page; n++) {
-    page = (await driver.selectApp(address)).find(item => item.title === 'Wolves TV' && item.url === address);
-    if (!page) await wait(650);
+  const tabDeadline = Date.now() + 60000;
+  let reopenAt = Date.now() + 18000;
+  while (!page && Date.now() < tabDeadline) {
+    // The initial app dictionary can arrive before WebKit publishes its tabs.
+    // A single lookup can throw as well as returning an empty list.
+    const pages = await driver.selectApp(address, 1, true).catch(() => []);
+    page = pages.find(item => item.url === address);
+    if (!page && Date.now() >= reopenAt) {
+      execFileSync('xcrun', ['simctl', 'openurl', udid, address], {timeout: 30000});
+      reopenAt = Date.now() + 18000;
+    }
+    if (!page) await wait(900);
   }
   if (!page) throw new Error('The production Wolves TV tab did not load');
   const [appId, pageId] = String(page.id).split('.').map(Number);
   stage = 'attaching to the production tab';
   await driver.selectPage(appId, pageId);
-  if (await execute('return location.origin') !== origin) throw new Error('The test tab has the wrong origin');
-  stage = 'measuring the production player';
-  await execute(input.source, [input.profile]);
-  const deadline = Date.now() + 245000;
-  let result;
-  while (!result && Date.now() < deadline) {
-    await wait(1500);
-    result = await execute('return window.wolvesPlaybackResult || null');
+  if (await execute('return location.href') !== address) throw new Error('The selected test tab has the wrong URL');
+  const renderDeadline = Date.now() + 20000;
+  let rendered = false;
+  while (!rendered && Date.now() < renderDeadline) {
+    rendered = await execute("return document.title === 'Wolves TV' && Boolean(document.getElementById('load'))").catch(() => false);
+    if (!rendered) await wait(500);
   }
-  if (!result) throw new Error('Mobile Safari did not finish the UI measurements');
-  result.origin = origin;
-  result.platform = 'iphone';
-  result.service = input.service;
-  result.ios = version;
-  result.client = 'Mobile Safari';
-  await writeFile(process.argv[2], JSON.stringify(result, null, 2));
+  if (!rendered) throw new Error('The production player did not render in Mobile Safari');
+  if (checkingSimulator) {
+    console.log('Verified the production page and Web Inspector in Mobile Safari on iOS ' + version);
+  } else {
+    stage = 'measuring the production player';
+    await execute(input.source, [input.profile]);
+    const deadline = Date.now() + 245000;
+    let result;
+    while (!result && Date.now() < deadline) {
+      await wait(1500);
+      result = await execute('return window.wolvesPlaybackResult || null');
+    }
+    if (!result) throw new Error('Mobile Safari did not finish the UI measurements');
+    result.origin = origin;
+    result.platform = 'iphone';
+    result.service = input.service;
+    result.ios = version;
+    result.client = 'Mobile Safari';
+    await writeFile(process.argv[2], JSON.stringify(result, null, 2));
+  }
 } catch (error) {
-  await writeFile(process.argv[2], JSON.stringify({
-    origin, platform: 'iphone', service: input.service, failed_stage: stage,
-    error_type: error instanceof TypeError ? 'TypeError' : 'DebuggerError'
-  }));
+  if (checkingSimulator) console.error('Mobile Safari setup failed while ' + stage);
+  else {
+    await writeFile(process.argv[2], JSON.stringify({
+      origin, platform: 'iphone', service: input.service, failed_stage: stage,
+      error_type: error instanceof TypeError ? 'TypeError' : 'DebuggerError'
+    }));
+  }
   process.exitCode = 1;
 } finally {
   if (attached) {
-    await execute("document.getElementById('stop')?.click(); localStorage.clear(); sessionStorage.clear()").catch(() => {});
+    if (!checkingSimulator) await execute("document.getElementById('stop')?.click(); localStorage.clear(); sessionStorage.clear()").catch(() => {});
     await driver.disconnect();
   }
 }
