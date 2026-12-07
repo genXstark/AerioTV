@@ -1,0 +1,60 @@
+import { execFileSync } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
+import { setTimeout as wait } from 'node:timers/promises';
+import { NativeSimctl } from '@appium/coresim';
+import { createRemoteDebugger } from 'appium-remote-debugger';
+
+const origin = 'https://play.wolvestv.com';
+const udid = process.env.QA_SIMULATOR_UDID;
+const simulator = new NativeSimctl();
+const socketPath = await simulator.getWebInspectorSocket(udid);
+if (!socketPath) throw new Error('The booted iPhone did not provide its Web Inspector socket');
+const version = execFileSync('xcrun', ['simctl', 'getenv', udid, 'SIMULATOR_RUNTIME_VERSION'], {encoding: 'utf8'}).trim();
+const driver = createRemoteDebugger({
+  bundleId: 'com.apple.mobilesafari', isSafari: true, platformVersion: version, socketPath,
+  garbageCollectOnExecute: false, logAllCommunication: false, logAllCommunicationHexDump: false,
+  pageReadyTimeout: 30000, targetCreationTimeoutMs: 65000
+}, false);
+const execute = (script, args = []) => driver.executeAtom('execute_script', [script, args]);
+let contents = '';
+for await (const chunk of process.stdin) contents += chunk;
+const input = JSON.parse(contents);
+const address = origin + '/?check=iphone&test=' + Date.now();
+let attached = false;
+try {
+  execFileSync('xcrun', ['simctl', 'openurl', udid, address], {timeout: 90000});
+  for (let attempt = 0; attempt < 3 && !attached; attempt++) {
+    const apps = await driver.connect(30000);
+    if (apps && Object.keys(apps).length) attached = true;
+    else { await driver.disconnect(); await wait(1000); }
+  }
+  if (!attached) throw new Error('Mobile Safari did not connect to Web Inspector');
+  let page;
+  for (let n = 0; n < 18 && !page; n++) {
+    page = (await driver.selectApp(address)).find(item => item.title === 'Wolves TV' && item.url === address);
+    if (!page) await wait(650);
+  }
+  if (!page) throw new Error('The production Wolves TV tab did not load');
+  const [appId, pageId] = String(page.id).split('.').map(Number);
+  await driver.selectPage(appId, pageId);
+  if (await execute('return location.origin') !== origin) throw new Error('The test tab has the wrong origin');
+  await execute(input.source, [input.profile]);
+  const deadline = Date.now() + 245000;
+  let result;
+  while (!result && Date.now() < deadline) {
+    await wait(1500);
+    result = await execute('return window.wolvesPlaybackResult || null');
+  }
+  if (!result) throw new Error('Mobile Safari did not finish the UI measurements');
+  result.origin = origin;
+  result.platform = 'iphone';
+  result.service = input.service;
+  result.ios = version;
+  result.client = 'Mobile Safari';
+  await writeFile(process.argv[2], JSON.stringify(result, null, 2));
+} finally {
+  if (attached) {
+    await execute("document.getElementById('stop')?.click(); localStorage.clear(); sessionStorage.clear()").catch(() => {});
+    await driver.disconnect();
+  }
+}

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [qa/android-distribution-20261206]
-    paths: [.github/workflows/public-safari-playback.yml, Scripts/production_safari.py, Scripts/safari_provider.js]
+    paths: [.github/workflows/public-safari-playback.yml, Scripts/production_safari.py, Scripts/safari_provider.js, Scripts/production_ios_safari.mjs]
 permissions:
   contents: read
 concurrency:
@@ -16,7 +16,7 @@ jobs:
       max-parallel: 1
       matrix:
         platform: [mac, iphone]
-    runs-on: ${{ matrix.platform == 'mac' && 'macos-15-intel' || 'macos-26-intel' }}
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -27,6 +27,18 @@ jobs:
       - name: Start the iPhone Simulator
         if: matrix.platform == 'iphone'
         run: python3 Scripts/boot_web_simulator.py
+      - uses: actions/setup-node@v4
+        if: matrix.platform == 'iphone'
+        with:
+          node-version: '24'
+      - name: Prepare Mobile Safari inspection on the simulator
+        if: matrix.platform == 'iphone'
+        run: |
+          client="$RUNNER_TEMP/wolves-iphone"
+          mkdir -p "$client"
+          npm install --prefix "$client" --ignore-scripts --no-audit --no-fund @appium/coresim@2.2.0 appium-remote-debugger@19.1.40
+          cp Scripts/production_ios_safari.mjs "$client/"
+          echo "WOLVES_IOS_INSPECTOR=$client/production_ios_safari.mjs" >> "$GITHUB_ENV"
       - name: Verify live channels and on-demand playback in Safari
         env:
           QA_EDGE_PROFILE: ${{ secrets.QA_EDGE_PROFILE }}

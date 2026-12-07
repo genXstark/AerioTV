@@ -29,8 +29,11 @@
       input.files = data.files;
       input.dispatchEvent(new Event('change'));
       const track = () => Array.from(video.textTracks).find(t => t.mode === 'showing' && t.cues?.[0]?.text === 'Wolves TV QA');
+      await until(() => Boolean(track()), 4000);
+      $('#caption-done').click();
       await until(() => track()?.activeCues?.length > 0, 8000);
       const drift = Math.round((video.currentTime - start) * 1000);
+      $('#caption-button').click();
       $('#caption-later').click();
       const shifted = Math.abs(track().cues[0].startTime - start - .5) < .001;
       $('#caption-reset').click();
@@ -38,7 +41,7 @@
       $('#caption-track').value = '';
       $('#caption-track').dispatchEvent(new Event('change'));
       return {cue_observed_ms: drift, shifted, reset, disabled: !track()};
-    } finally { $('#caption-done').click(); }
+    } finally { if ($('#captions').open) $('#caption-done').click(); }
   }
   async function measure(kind,button){
     const metrics={kind},start=performance.now();
@@ -101,18 +104,16 @@
       };
       video.addEventListener('loadedmetadata',observeFrames);
       observeFrames();
-      const [caption] = await Promise.all([
-        kind === 'movie' && window.wolvesCaptions ? checkSubtitles().catch(() => ({failed:true})) : null,
-        sleep(kind==='live'?30000:12000)
-      ]);
-      if (caption) {
-        metrics.subtitle_sync = caption;
-        if (!caption.shifted || !caption.reset || !caption.disabled) metrics.failed = true;
-      }
+      await sleep(kind==='live'?30000:12000);
       clearInterval(pixelTimer);video.removeEventListener('loadedmetadata',observeFrames);resume();video.removeEventListener('waiting',wait);video.removeEventListener('playing',resume);video.cancelVideoFrameCallback(id);
       gap=Math.max(gap,performance.now()-prev);
       Object.assign(metrics,{frames,waits,wait_ms:Math.round(waitMs),changed_picture_samples:pixelReadable?changes:null,max_observed_frame_gap_ms:Math.round(gap),media_seconds:+(video.currentTime-pos).toFixed(2)});
       if(frames<10||waits>0||metrics.media_seconds<(kind==='live'?27:10))metrics.failed=true;
+      if (kind === 'movie' && window.wolvesCaptions) {
+        const caption = await checkSubtitles().catch(() => ({failed:true}));
+        metrics.subtitle_sync = caption;
+        if (!caption.shifted || !caption.reset || !caption.disabled) metrics.failed = true;
+      }
     }catch{metrics.failed=true;metrics.media_error=video.error?.code||0}
     finally{
       names.forEach(name=>video.removeEventListener(name,record));

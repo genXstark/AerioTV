@@ -62,6 +62,17 @@ def slot_available(profile):
         time.sleep(8)
 
 
+def profiles_for(cases):
+    profiles = {name: account(cases, name) for name in TITLES}
+    edge = os.environ.get("QA_EDGE_PROFILE", "")
+    if edge:
+        profile = json.loads(edge)
+        if profile.get("base") != "http://edge.bz:8080":
+            raise ValueError("Unexpected Edge test service")
+        profiles["Edge"] = profile
+    return profiles
+
+
 def measure(platform, cases, source, directory):
     caps = {"browserName": "Safari", "platformName": "iOS" if platform == "iphone" else "macOS"}
     if platform == "iphone":
@@ -74,19 +85,13 @@ def measure(platform, cases, source, directory):
 
     all_passed = True
     try:
-        profiles = {name: account(cases, name) for name in TITLES}
-        edge = os.environ.get("QA_EDGE_PROFILE", "")
-        if edge:
-            profile = json.loads(edge)
-            if profile.get("base") != "http://edge.bz:8080":
-                raise ValueError("Unexpected Edge test service")
-            profiles["Edge"] = profile
-        for name, profile in profiles.items():
+        for name, profile in profiles_for(cases).items():
             try:
                 free = slot_available(profile)
             except (URLError, OSError, ValueError, KeyError):
                 free = False
             if not free:
+                (directory / f"{platform}-{name}.json").write_text(json.dumps({"platform":platform, "service":name, "origin":ORIGIN, "failed_stage":"provider did not confirm an available connection"}))
                 print(name, "has no confirmed free viewer slot", flush=True)
                 all_passed = False
                 continue
@@ -119,6 +124,33 @@ def measure(platform, cases, source, directory):
     return all_passed
 
 
+def inspect_iphone(cases, source, directory):
+    client = Path(os.environ["WOLVES_IOS_INSPECTOR"])
+    environment = {k: v for k, v in os.environ.items() if k not in ("QA_CASES", "QA_EDGE_PROFILE")}
+    passed = True
+    for name, profile in profiles_for(cases).items():
+        out = directory / f"iphone-{name}.json"
+        result = {"platform":"iphone", "service":name, "origin":ORIGIN}
+        try:
+            if not slot_available(profile):
+                raise RuntimeError("account unavailable")
+            run = subprocess.run(["node", str(client), str(out)], env=environment,
+                                 input=json.dumps({"source":source,"profile":profile,"service":name}),
+                                 text=True, capture_output=True, timeout=360)
+            if run.returncode or not out.is_file():
+                raise RuntimeError("Mobile Safari inspector could not complete the UI sample")
+            result = json.loads(out.read_text())
+        except (OSError, ValueError, KeyError, RuntimeError, subprocess.TimeoutExpired) as error:
+            # Driver output can echo input arguments. Only a fixed stage or an error class leaves the runner.
+            result["failed_stage"] = str(error) if type(error) is RuntimeError else type(error).__name__
+            out.write_text(json.dumps(result, indent=2))
+        rows = result.get("samples", [])
+        print(name, "iphone", [(x["kind"], x.get("first_frame_ms"), x.get("waits")) for x in rows],
+              "guide", result.get("schedule_rows"), result.get("failed_stage"), flush=True)
+        passed &= len(rows) == 3 and not result.get("failed_stage")
+    return passed
+
+
 def main():
     platform = sys.argv[1]
     if platform not in ("iphone", "mac", "both"):
@@ -132,6 +164,8 @@ def main():
         store_result, "window.wolvesPlaybackResult = result")
     directory = Path(os.environ["RUNNER_TEMP"]) / "production-safari"
     directory.mkdir(exist_ok=True)
+    if platform == "iphone" and os.environ.get("WOLVES_IOS_INSPECTOR"):
+        return inspect_iphone(cases, source, directory)
     if platform == "mac":
         # On a fresh hosted desktop SafariDriver can time out waiting for the first
         # Web Inspector process. Launch Safari in the logged-in GUI before creating its session.
