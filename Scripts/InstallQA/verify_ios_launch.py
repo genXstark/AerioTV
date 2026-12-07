@@ -43,13 +43,17 @@ def dashboard_visible(udid, results, reader):
             and "add to home screen" not in words)
 
 
-def run_iphone_test(args, project, udid, results):
-    reader_source = project / "ReadDashboard.m"
+def build_dashboard_reader(directory):
+    reader_source = directory / "ReadDashboard.m"
     reader_source.write_text(OCR)
-    reader = project / "read-dashboard"
+    reader = directory / "read-dashboard"
     subprocess.run(["xcrun", "--sdk", "macosx", "clang", "-fobjc-arc", "-framework", "Foundation",
                     "-framework", "Vision", str(reader_source), "-o", str(reader)],
-                   check=True, timeout=120)
+                   check=True, timeout=300)
+    return reader
+
+
+def run_iphone_test(args, project, udid, results, reader):
     # A tap can finish on the iPhone while XCTest waits forever for the
     # now-backgrounded SpringBoard. Observe the named native icon tap and
     # the dashboard on the simulator screen from the host in that case.
