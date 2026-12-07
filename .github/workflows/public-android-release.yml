@@ -57,8 +57,8 @@ jobs:
           export WOLVES_QA_TOOLCHAIN_REPO="$RUNNER_TEMP/wolves-toolchain/m2"
           export WOLVES_PRODUCTION=1
           export WOLVES_TEST_MAVEN="$RUNNER_TEMP/wolves-test-maven"
-          runtime=org/robolectric/nativeruntime-dist-compat/1.0.30
-          artifact=nativeruntime-dist-compat-1.0.30
+          runtime=org/robolectric/nativeruntime-dist-compat/1.0.20
+          artifact=nativeruntime-dist-compat-1.0.20
           mkdir -p "$WOLVES_TEST_MAVEN/$runtime"
           for extension in pom jar; do
             curl --fail --silent --show-error --location "https://maven-central.storage-download.googleapis.com/maven2/$runtime/$artifact.$extension" -o "$WOLVES_TEST_MAVEN/$runtime/$artifact.$extension"
