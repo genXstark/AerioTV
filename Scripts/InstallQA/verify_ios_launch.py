@@ -8,14 +8,24 @@ import threading
 import time
 
 OCR = r'''
-import AppKit
-import Vision
-let url = URL(fileURLWithPath: CommandLine.arguments[1])
-let request = VNRecognizeTextRequest()
-request.recognitionLevel = .accurate
-try VNImageRequestHandler(url: url).perform([request])
-for line in request.results ?? [] {
-    if let text = line.topCandidates(1).first?.string { print(text) }
+#import <Foundation/Foundation.h>
+#import <Vision/Vision.h>
+#include <stdio.h>
+
+int main(int argc, const char *argv[]) {
+    @autoreleasepool {
+        if (argc != 2) return 2;
+        NSURL *image = [NSURL fileURLWithPath:[NSString stringWithUTF8String:argv[1]]];
+        VNRecognizeTextRequest *request = [[VNRecognizeTextRequest alloc] init];
+        request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+        VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithURL:image options:@{}];
+        if (![handler performRequests:@[request] error:nil]) return 1;
+        for (VNRecognizedTextObservation *line in request.results) {
+            VNRecognizedText *candidate = [line topCandidates:1].firstObject;
+            if (candidate) puts(candidate.string.UTF8String);
+        }
+    }
+    return 0;
 }
 '''
 
@@ -34,10 +44,11 @@ def dashboard_visible(udid, results, reader):
 
 
 def run_iphone_test(args, project, udid, results):
-    reader_source = project / "ReadDashboard.swift"
+    reader_source = project / "ReadDashboard.m"
     reader_source.write_text(OCR)
     reader = project / "read-dashboard"
-    subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", str(reader_source), "-o", str(reader)],
+    subprocess.run(["xcrun", "--sdk", "macosx", "clang", "-fobjc-arc", "-framework", "Foundation",
+                    "-framework", "Vision", str(reader_source), "-o", str(reader)],
                    check=True, timeout=120)
     # A tap can finish on the iPhone while XCTest waits forever for the
     # now-backgrounded SpringBoard. Observe the named native icon tap and
