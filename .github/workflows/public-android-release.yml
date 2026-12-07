@@ -25,18 +25,26 @@ jobs:
             curl --fail --silent --show-error "$base/$file" -o "$file"
             awk -v name="$file" '$2 == name' SHA256SUMS.txt | sha256sum -c -
           done
-          echo "c1c5ef0f74893ad5378a5c6af6017183e47f90c8813293576f5751df6e62e78c  WolvesTV-Android-source.zip" | sha256sum -c -
+          echo "43c8c38a2c2526053e863ffd941d6e0e28079d1879045b859fff73f5a9939b50  WolvesTV-Android-source.zip" | sha256sum -c -
           tools=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -1 | xargs dirname)
           for apk in WolvesTV.apk WolvesTV-x86_64.apk; do
             "$tools/apksigner" verify --verbose --print-certs "$apk" > "$apk.signature"
             grep -F 'certificate SHA-256 digest: 73e789e3e39e72dacd700d6bf12142aabd7f8a0dbf57f13d0b18ba60f3da94ef' "$apk.signature"
             "$tools/aapt2" dump badging "$apk" > "$apk.manifest"
-            grep -F "package: name='com.wolvestv.player.premium' versionCode='10002' versionName='1.0.2'" "$apk.manifest"
+            grep -F "package: name='com.wolvestv.player.premium' versionCode='10003' versionName='1.0.3'" "$apk.manifest"
             grep -Ex "(minSdkVersion|sdkVersion):'24'" "$apk.manifest"
+            "$tools/aapt2" dump resources "$apk" > "$apk.resources"
+            grep -A3 -F ' mipmap/wolves_launcher' "$apk.resources" | grep -F '() (file)'
+            grep -A3 -F ' mipmap/wolves_launcher' "$apk.resources" | grep -F '(anydpi-v26)'
+            icon=$(grep -A2 -F ' mipmap/wolves_launcher' "$apk.resources" | awk '$1=="()" && $2=="(file)" {print $3}')
+            artwork=$(awk '$1=="resource" && $3=="drawable/wolves_tv" {print $2}' "$apk.resources")
+            test -n "$icon" && test -n "$artwork"
+            "$tools/aapt2" dump xmltree --file "$icon" "$apk" > "$apk.legacy-icon"
+            grep -F "android:src(0x01010119)=@$artwork" "$apk.legacy-icon"
           done
           for abi in arm64-v8a armeabi-v7a x86_64 x86; do grep '^native-code:' WolvesTV.apk.manifest | grep -F "'$abi'"; done
-          curl -fsSI "$base/WolvesTV.apk" | grep -Fi 'filename="WolvesTV-10002.apk"'
-          jq -e '.tag_name=="v1.0.2" and (.assets | length)==2' android.json
+          curl -fsSI "$base/WolvesTV.apk" | grep -Fi 'filename="WolvesTV-10003.apk"'
+          jq -e '.tag_name=="v1.0.3" and (.assets | length)==2' android.json
           unzip -q WolvesTV-Android-source.zip -d source
       - name: Build both Android architectures and run the release source tests
         working-directory: source
@@ -49,8 +57,8 @@ jobs:
           export WOLVES_QA_TOOLCHAIN_REPO="$RUNNER_TEMP/wolves-toolchain/m2"
           export WOLVES_PRODUCTION=1
           export WOLVES_TEST_MAVEN="$RUNNER_TEMP/wolves-test-maven"
-          runtime=org/robolectric/nativeruntime-dist-compat/1.0.20
-          artifact=nativeruntime-dist-compat-1.0.20
+          runtime=org/robolectric/nativeruntime-dist-compat/1.0.30
+          artifact=nativeruntime-dist-compat-1.0.30
           mkdir -p "$WOLVES_TEST_MAVEN/$runtime"
           for extension in pom jar; do
             curl --fail --silent --show-error --location "https://maven-central.storage-download.googleapis.com/maven2/$runtime/$artifact.$extension" -o "$WOLVES_TEST_MAVEN/$runtime/$artifact.$extension"
@@ -118,7 +126,7 @@ jobs:
           adb install WolvesTV.apk
           package=com.wolvestv.player.premium
           adb shell dumpsys package "$package" > package.txt
-          grep -F 'versionCode=10002' package.txt
+          grep -F 'versionCode=10003' package.txt
           adb shell monkey -p "$package" -c android.intent.category.LEANBACK_LAUNCHER 1
           for attempt in $(seq 1 15); do
             adb shell uiautomator dump /data/local/tmp/wolves-ui.xml >/dev/null || true
