@@ -7,14 +7,12 @@ permissions:
   contents: read
 jobs:
   install:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 32
     strategy:
       fail-fast: false
       matrix:
         platform: [macOS, iOS, iPad]
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
         with:
