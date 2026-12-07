@@ -16,10 +16,8 @@ jobs:
       max-parallel: 1
       matrix:
         platform: [mac, iphone]
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 40
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,6 +29,7 @@ jobs:
         run: python3 Scripts/boot_web_simulator.py
       - name: Verify live channels and on-demand playback in Safari
         env:
+          QA_EDGE_PROFILE: ${{ secrets.QA_EDGE_PROFILE }}
           QA_CASES: ${{ secrets.QA_CASES }}
         run: python3 Scripts/production_safari.py ${{ matrix.platform }}
       - uses: actions/upload-artifact@v4

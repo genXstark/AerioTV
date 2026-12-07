@@ -74,8 +74,14 @@ def measure(platform, cases, source, directory):
 
     all_passed = True
     try:
-        for name in TITLES:
-            profile = account(cases, name)
+        profiles = {name: account(cases, name) for name in TITLES}
+        edge = os.environ.get("QA_EDGE_PROFILE", "")
+        if edge:
+            profile = json.loads(edge)
+            if profile.get("base") != "http://edge.bz:8080":
+                raise ValueError("Unexpected Edge test service")
+            profiles["Edge"] = profile
+        for name, profile in profiles.items():
             try:
                 free = slot_available(profile)
             except (URLError, OSError, ValueError, KeyError):

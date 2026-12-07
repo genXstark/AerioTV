@@ -17,6 +17,29 @@
     catch(error){request.status=error.status||0;request.error=error.name;throw error}
     finally{request.elapsed_ms=Math.round(performance.now()-start)}
   };
+  async function checkSubtitles() {
+    const start = Math.floor(video.currentTime) + 2;
+    const time = seconds => new Date(seconds * 1000).toISOString().slice(11, 23).replace('.', ',');
+    const file = new File(['1\n' + time(start) + ' --> ' + time(start + 2) + '\nWolves TV QA\n'], 'qa.srt', {type: 'application/x-subrip'});
+    const data = new DataTransfer();
+    data.items.add(file);
+    $('#caption-button').click();
+    try {
+      const input = $('#caption-file');
+      input.files = data.files;
+      input.dispatchEvent(new Event('change'));
+      const track = () => Array.from(video.textTracks).find(t => t.mode === 'showing' && t.cues?.[0]?.text === 'Wolves TV QA');
+      await until(() => track()?.activeCues?.length > 0, 8000);
+      const drift = Math.round((video.currentTime - start) * 1000);
+      $('#caption-later').click();
+      const shifted = Math.abs(track().cues[0].startTime - start - .5) < .001;
+      $('#caption-reset').click();
+      const reset = Math.abs(track().cues[0].startTime - start) < .001;
+      $('#caption-track').value = '';
+      $('#caption-track').dispatchEvent(new Event('change'));
+      return {cue_observed_ms: drift, shifted, reset, disabled: !track()};
+    } finally { $('#caption-done').click(); }
+  }
   async function measure(kind,button){
     const metrics={kind},start=performance.now();
     result.samples.push(metrics);
@@ -78,7 +101,14 @@
       };
       video.addEventListener('loadedmetadata',observeFrames);
       observeFrames();
-      await sleep(kind==='live'?30000:12000);
+      const [caption] = await Promise.all([
+        kind === 'movie' && window.wolvesCaptions ? checkSubtitles().catch(() => ({failed:true})) : null,
+        sleep(kind==='live'?30000:12000)
+      ]);
+      if (caption) {
+        metrics.subtitle_sync = caption;
+        if (!caption.shifted || !caption.reset || !caption.disabled) metrics.failed = true;
+      }
       clearInterval(pixelTimer);video.removeEventListener('loadedmetadata',observeFrames);resume();video.removeEventListener('waiting',wait);video.removeEventListener('playing',resume);video.cancelVideoFrameCallback(id);
       gap=Math.max(gap,performance.now()-prev);
       Object.assign(metrics,{frames,waits,wait_ms:Math.round(waitMs),changed_picture_samples:pixelReadable?changes:null,max_observed_frame_gap_ms:Math.round(gap),media_seconds:+(video.currentTime-pos).toFixed(2)});
@@ -122,7 +152,7 @@
     history.replaceState(null,'',location.pathname);
     $('#setup').click();
     $('#form select').value='xtream';$('#form select').onchange();
-    const inputs=document.querySelectorAll('fieldset input');
+    const inputs=document.querySelectorAll('#form fieldset input');
     [access.base,access.user,access.password].forEach((v,i)=>inputs[i].value=v);
     const start=performance.now();$('#load').click();
     await until(()=>!$('#source').open&&$('#rows .row'),35000);
