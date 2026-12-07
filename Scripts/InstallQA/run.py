@@ -111,9 +111,9 @@ try:
         test = ['xcodebuild','test','-project','InstallCheck.xcodeproj','-scheme','InstallCheck','-destination',destination,
                 '-parallel-testing-enabled','NO','-resultBundlePath',str(results/(platform+'.xcresult'))]
         evidence = {'platform': device_kind, 'installed': True}
-        if public and device_kind == 'iOS':
-            from verify_ios_launch import run_iphone_test
-            evidence['verification'] = run_iphone_test(test,root,udid,results)
+        if public and not mac:
+            from verify_ios_launch import run_mobile_test
+            evidence['verification'] = run_mobile_test(test,root,udid,results)
         else:
             run(*test,cwd=root,timeout=790)
         if mac:

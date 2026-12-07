@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   install:
-    runs-on: macos-15-intel
+    runs-on: ${{ matrix.platform == 'macOS' && 'macos-15-intel' || 'macos-15' }}
     env:
       WOLVES_IOS_RUNTIME: '18.5'
     timeout-minutes: 32
@@ -35,5 +35,6 @@ jobs:
           name: public-install-${{ matrix.platform }}
           path: |
             ${{ runner.temp }}/install-results/*.json
+            ${{ runner.temp }}/install-results/mobile-home-launch.png
             ${{ runner.temp }}/install-results/screens/
           retention-days: 4

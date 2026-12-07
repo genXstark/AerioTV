@@ -11,6 +11,13 @@ final class InstallTests: XCTestCase {
         let host = XCUIApplication()
         let library = safari.buttons["Playlist"]
         host.launch()
+        func screenCoordinate(_ item: XCUIElement) -> XCUICoordinate? {
+            let frame = item.frame.intersection(safari.frame)
+            guard !frame.isNull && !frame.isEmpty else { return nil }
+            return safari.coordinate(withNormalizedOffset: .zero).withOffset(
+                CGVector(dx: frame.midX - safari.frame.minX, dy: frame.midY - safari.frame.minY)
+            )
+        }
         let open = host.buttons["Open Wolves TV in Safari"]
         XCTAssertTrue(open.waitForExistence(timeout: 20), host.debugDescription)
         for _ in 0..<2 {
@@ -27,7 +34,8 @@ final class InstallTests: XCTestCase {
                 if library.waitForExistence(timeout: 2) && library.isHittable { break }
                 for name in ["Continue", "Not Now", "Start Browsing"] {
                     let item = safari.buttons[name].firstMatch
-                    if item.exists && item.isHittable { item.tap() }
+                    // First-use tips can dismiss themselves during XCTest's interruption handling.
+                    if item.exists && item.isHittable { screenCoordinate(item)?.tap() }
                 }
             } while Date() < limit
         }
@@ -40,14 +48,11 @@ final class InstallTests: XCTestCase {
         ).firstMatch
         let more = safari.buttons["More"].firstMatch
         func tapFrame(_ item: XCUIElement) {
-            let frame = item.frame.intersection(safari.frame)
-            guard !frame.isNull && !frame.isEmpty else {
+            guard let point = screenCoordinate(item) else {
                 XCTFail("Safari control has no visible frame: " + item.label)
                 return
             }
-            safari.coordinate(withNormalizedOffset: .zero).withOffset(
-                CGVector(dx: frame.midX - safari.frame.minX, dy: frame.midY - safari.frame.minY)
-            ).tap()
+            point.tap()
         }
         // A new Safari profile can display its first-use tip over More. Tapping neutral
         // page text dismisses it. Tapping the toolbar by its measured frame also
@@ -99,7 +104,7 @@ final class InstallTests: XCTestCase {
         }
         // iPad presents the action list in a popover anchored to the toolbar.
         // Use that region for both OCR and scrolling instead of the iPhone sheet coordinates.
-        func popoverWords() -> [(String, CGPoint)] {
+        func screenWords() -> [(String, CGPoint)] {
             let screen = XCUIScreen.main.screenshot().image
             guard let pixels = screen.cgImage else { return [] }
             let request = VNRecognizeTextRequest()
@@ -127,7 +132,7 @@ final class InstallTests: XCTestCase {
                 break
             }
             if tablet {
-                let lines = popoverWords()
+                let lines = screenWords()
                 if tabletAttempts % 4 == 0 { print("iPad Share popover", lines.map { $0.0 }) }
                 tabletAttempts += 1
                 if let row = lines.first(where: { $0.0.contains("add to home screen") || $0.0 == "home screen" }) {
@@ -220,7 +225,14 @@ final class InstallTests: XCTestCase {
         let icon = board.icons.matching(NSPredicate(format: "label CONTAINS[c] 'Wolves TV'")).firstMatch
         let resource = try XCTUnwrap(Bundle(for: InstallTests.self).url(forResource: "WolvesReference", withExtension: "png"))
         let reference = try XCTUnwrap(UIImage(contentsOfFile: resource.path)?.cgImage)
+        func homeScreenIconCaption() -> CGPoint? {
+            let lines = screenWords()
+            let homeApps: Set<String> = ["contacts", "shortcuts", "passwords", "health", "fitness", "utilities", "files", "watch"]
+            guard Set(lines.map { $0.0 }).intersection(homeApps).count >= 2 else { return nil }
+            return lines.first(where: { $0.0 == "wolves tv" })?.1
+        }
         func installedIconIsVisible() -> Bool {
+            if homeScreenIconCaption() != nil { return true }
             if board.state == .runningForeground && icon.exists && icon.isHittable { return true }
             // Safari may retain its confirmation controls after SpringBoard displays the new icon.
             // Require a Home Screen landmark as well as this app's artwork.
@@ -271,18 +283,27 @@ final class InstallTests: XCTestCase {
                 _ = board.wait(for: .runningForeground, timeout: 8)
             }
             for _ in 0..<3 {
+                if let caption = homeScreenIconCaption() {
+                    print("Tapping the installed Wolves TV Home Screen icon")
+                    board.coordinate(withNormalizedOffset: CGVector(dx: caption.x, dy: caption.y - 0.035)).tap()
+                    launched = true
+                    break
+                }
                 if icon.exists && icon.isHittable {
+                    print("Tapping the installed Wolves TV Home Screen icon")
                     icon.tap()
                     launched = true
                     break
                 }
                 if let image = XCUIScreen.main.screenshot().image.cgImage,
                    let center = IconLocator.center(in: image, reference: reference) {
+                    print("Tapping the installed Wolves TV Home Screen icon")
                     board.coordinate(withNormalizedOffset: center).tap()
                     launched = true
                     break
                 }
                 if let caption = visibleWords(["wolves tv"], owner: board, raise: 0.033) {
+                    print("Tapping the installed Wolves TV Home Screen icon")
                     caption.tap()
                     launched = true
                     break

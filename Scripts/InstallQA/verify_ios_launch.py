@@ -1,4 +1,4 @@
-"""Verify the iPhone's Home Screen launch independently of XCTest waiting on SpringBoard."""
+"""Verify a simulator Home Screen launch independently of XCTest waiting on SpringBoard."""
 from pathlib import Path
 import os
 import re
@@ -31,7 +31,7 @@ function run(args) {
 
 
 def dashboard_visible(udid, results, reader):
-    image = results / "iphone-home-launch.png"
+    image = results / "mobile-home-launch.png"
     capture = subprocess.run(["xcrun", "simctl", "io", udid, "screenshot", str(image)],
                              capture_output=True, timeout=70)
     if capture.returncode:
@@ -44,7 +44,7 @@ def dashboard_visible(udid, results, reader):
             and "add to home screen" not in words)
 
 
-def run_iphone_test(args, project, udid, results):
+def run_mobile_test(args, project, udid, results):
     reader = project / "read-dashboard.js"
     reader.write_text(OCR)
     # A tap can finish on the iPhone while XCTest waits forever for the
@@ -57,7 +57,7 @@ def run_iphone_test(args, project, udid, results):
     def monitor():
         for line in proc.stdout:
             print(line, end="", flush=True)
-            if 'Tap "Wolves TV" Icon' in line:
+            if 'Tapping the installed Wolves TV Home Screen icon' in line or 'Tap "Wolves TV" Icon' in line:
                 tapped.set()
 
     thread = threading.Thread(target=monitor, daemon=True)
@@ -66,7 +66,7 @@ def run_iphone_test(args, project, udid, results):
     try:
         while proc.poll() is None:
             if time.monotonic() >= deadline:
-                raise TimeoutError("The iPhone installation did not finish")
+                raise TimeoutError("The simulator installation did not finish")
             if tapped.wait(3):
                 time.sleep(2)
                 try:
