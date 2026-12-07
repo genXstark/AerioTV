@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   install:
-    runs-on: ${{ matrix.platform == 'macOS' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: macos-15-intel
     env:
       WOLVES_IOS_RUNTIME: '18.5'
     timeout-minutes: 32
