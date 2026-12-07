@@ -1,15 +1,22 @@
 import { execFileSync } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { stat, writeFile } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
-import { NativeSimctl } from '@appium/coresim';
 import { createRemoteDebugger } from 'appium-remote-debugger';
 
 const origin = 'https://play.wolvestv.com';
 const udid = process.env.QA_SIMULATOR_UDID;
-const simulator = new NativeSimctl();
-const socketPath = await simulator.getWebInspectorSocket(udid);
-if (!socketPath) throw new Error('The booted iPhone did not provide its Web Inspector socket');
-const version = execFileSync('xcrun', ['simctl', 'getenv', udid, 'SIMULATOR_RUNTIME_VERSION'], {encoding: 'utf8'}).trim();
+const socketPath = execFileSync('xcrun',
+  ['simctl', 'spawn', udid, 'launchctl', 'getenv', 'RWI_LISTEN_SOCKET'],
+  {encoding: 'utf8', timeout: 30000}).trim();
+if (!socketPath || !(await stat(socketPath)).isSocket()) {
+  throw new Error('The booted iPhone did not provide its Web Inspector socket');
+}
+const version = execFileSync('xcrun', ['simctl', 'getenv', udid, 'SIMULATOR_RUNTIME_VERSION'],
+  {encoding: 'utf8', timeout: 30000}).trim();
+if (process.argv[2] === '--check-simulator') {
+  console.log('Mobile Safari Web Inspector socket ready on iOS ' + version);
+  process.exit(0);
+}
 const driver = createRemoteDebugger({
   bundleId: 'com.apple.mobilesafari', isSafari: true, platformVersion: version, socketPath,
   garbageCollectOnExecute: false, logAllCommunication: false, logAllCommunicationHexDump: false,
@@ -57,9 +64,10 @@ try {
   result.ios = version;
   result.client = 'Mobile Safari';
   await writeFile(process.argv[2], JSON.stringify(result, null, 2));
-} catch {
+} catch (error) {
   await writeFile(process.argv[2], JSON.stringify({
-    origin, platform: 'iphone', service: input.service, failed_stage: stage
+    origin, platform: 'iphone', service: input.service, failed_stage: stage,
+    error_type: error instanceof TypeError ? 'TypeError' : 'DebuggerError'
   }));
   process.exitCode = 1;
 } finally {

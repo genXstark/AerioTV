@@ -38,8 +38,9 @@ jobs:
         run: |
           client="$RUNNER_TEMP/wolves-iphone"
           mkdir -p "$client"
-          npm install --prefix "$client" --ignore-scripts --no-audit --no-fund @appium/coresim@2.2.0 appium-remote-debugger@19.1.40
+          npm install --prefix "$client" --ignore-scripts --no-audit --no-fund appium-remote-debugger@19.1.40
           cp Scripts/production_ios_safari.mjs "$client/"
+          node "$client/production_ios_safari.mjs" --check-simulator
           echo "WOLVES_IOS_INSPECTOR=$client/production_ios_safari.mjs" >> "$GITHUB_ENV"
       - name: Verify live channels and on-demand playback in Safari
         env:
