@@ -52,17 +52,25 @@ final class InstallTests: XCTestCase {
         // A new Safari profile can display its first-use tip over More. Tapping neutral
         // page text dismisses it. Tapping the toolbar by its measured frame also
         // avoids XCTest attempting to scroll a fixed toolbar into view.
-        for _ in 0..<3 {
-            if share.exists && share.isHittable { break }
-            XCTAssertTrue(more.waitForExistence(timeout: 8), safari.debugDescription)
-            let heading = safari.staticTexts["Live TV"].firstMatch
-            if heading.exists && heading.isHittable { tapFrame(heading) }
-            tapFrame(more)
-            if share.waitForExistence(timeout: 3) && share.isHittable { break }
-        }
-        XCTAssertTrue(share.exists && share.isHittable, safari.debugDescription)
         let tablet = UIDevice.current.userInterfaceIdiom == .pad || safari.frame.width > 700
-        if tablet { share.tap() } else { tapFrame(share) }
+        let toolbarShare = safari.buttons["ShareButton"].firstMatch
+        if tablet && toolbarShare.waitForExistence(timeout: 12) &&
+            !toolbarShare.frame.intersection(safari.frame).isEmpty {
+            // On iPad the toolbar can expose a visible ShareButton while the
+            // generic Share match reports non-hittable and there is no More menu.
+            tapFrame(toolbarShare)
+        } else {
+            for _ in 0..<3 {
+                if share.exists && share.isHittable { break }
+                XCTAssertTrue(more.waitForExistence(timeout: 8), safari.debugDescription)
+                let heading = safari.staticTexts["Live TV"].firstMatch
+                if heading.exists && heading.isHittable { tapFrame(heading) }
+                tapFrame(more)
+                if share.waitForExistence(timeout: 3) && share.isHittable { break }
+            }
+            XCTAssertTrue(share.exists && share.isHittable, safari.debugDescription)
+            tapFrame(share)
+        }
         let home = action("Add to Home Screen")
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let systemHome = springboard.descendants(matching: .any).matching(
