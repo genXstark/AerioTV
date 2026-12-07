@@ -132,6 +132,14 @@ def main():
         store_result, "window.wolvesPlaybackResult = result")
     directory = Path(os.environ["RUNNER_TEMP"]) / "production-safari"
     directory.mkdir(exist_ok=True)
+    if platform == "mac":
+        # On a fresh hosted desktop SafariDriver can time out waiting for the first
+        # Web Inspector process. Launch Safari in the logged-in GUI before creating its session.
+        subprocess.run(["open", "-a", "Safari", ORIGIN], check=True, timeout=30)
+        for _ in range(30):
+            if subprocess.run(["pgrep", "-x", "Safari"], stdout=subprocess.DEVNULL).returncode == 0:
+                break
+            time.sleep(1)
     if platform != "mac":
         subprocess.run(["xcrun", "simctl", "openurl", os.environ["QA_SIMULATOR_UDID"], ORIGIN],
                        check=True, timeout=90)
