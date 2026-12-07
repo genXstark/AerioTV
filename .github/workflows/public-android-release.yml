@@ -25,15 +25,18 @@ jobs:
             curl --fail --silent --show-error "$base/$file" -o "$file"
             awk -v name="$file" '$2 == name' SHA256SUMS.txt | sha256sum -c -
           done
-          echo "64071e36d39e798e8b9df201ef3dd6c3d1a2d78666c2d297f68b9f357347224a  WolvesTV-Android-source.zip" | sha256sum -c -
+          echo "c1c5ef0f74893ad5378a5c6af6017183e47f90c8813293576f5751df6e62e78c  WolvesTV-Android-source.zip" | sha256sum -c -
           tools=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -1 | xargs dirname)
           for apk in WolvesTV.apk WolvesTV-x86_64.apk; do
             "$tools/apksigner" verify --verbose --print-certs "$apk" > "$apk.signature"
             grep -F 'certificate SHA-256 digest: 73e789e3e39e72dacd700d6bf12142aabd7f8a0dbf57f13d0b18ba60f3da94ef' "$apk.signature"
             "$tools/aapt2" dump badging "$apk" > "$apk.manifest"
-            grep -F "package: name='com.wolvestv.player.premium' versionCode='10001' versionName='1.0.1'" "$apk.manifest"
+            grep -F "package: name='com.wolvestv.player.premium' versionCode='10002' versionName='1.0.2'" "$apk.manifest"
+            grep -Ex "(minSdkVersion|sdkVersion):'24'" "$apk.manifest"
           done
-          jq -e '.tag_name=="v1.0.1" and (.assets | length)==2' android.json
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do grep '^native-code:' WolvesTV.apk.manifest | grep -F "'$abi'"; done
+          curl -fsSI "$base/WolvesTV.apk" | grep -Fi 'filename="WolvesTV-10002.apk"'
+          jq -e '.tag_name=="v1.0.2" and (.assets | length)==2' android.json
           unzip -q WolvesTV-Android-source.zip -d source
       - name: Build both Android architectures and run the release source tests
         working-directory: source
@@ -69,3 +72,46 @@ jobs:
           GRADLE
           ./gradlew --init-script tools/review/android-toolchain.gradle --init-script "$RUNNER_TEMP/wolves-runtime.gradle" --no-daemon --max-workers=2 --console=plain -Pkotlin.daemon.jvmargs=-Xmx4g :app:testStandardDebugUnitTest :playback-core:core:testDebugUnitTest :playback-core:player-core:testDebugUnitTest :app:assembleStandardRelease :app:assembleX86_64Release
           python3 tools/review/verify_build.py
+
+  install-on-android-tv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Install and open the public APK on Android TV 7.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          url=https://play.wolvestv.com/downloads
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 2 "$url/WolvesTV.apk" -o WolvesTV.apk
+          curl -fsSL "$url/SHA256SUMS.txt" | awk '$2 == "WolvesTV.apk"' | sha256sum -c -
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager --install "emulator" "system-images;android-25;android-tv;x86"
+          echo no | avdmanager create avd --name wolves-tv-25 --package "system-images;android-25;android-tv;x86" --device tv_1080p
+          if ! [[ -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          emulator -avd wolves-tv-25 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 2 -memory 1536 >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+          timeout 240 adb wait-for-device
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed | tr -d "\r" | grep -qx 1; do sleep 2; done'
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell input keyevent 82
+          adb shell pm list features > features.txt
+          grep -F 'android.software.leanback' features.txt
+          adb install WolvesTV.apk
+          package=com.wolvestv.player.premium
+          adb shell dumpsys package "$package" > package.txt
+          grep -F 'versionCode=10002' package.txt
+          adb shell monkey -p "$package" -c android.intent.category.LEANBACK_LAUNCHER 1
+          for attempt in $(seq 1 15); do
+            adb shell uiautomator dump /data/local/tmp/wolves-ui.xml >/dev/null || true
+            adb shell cat /data/local/tmp/wolves-ui.xml >ui.xml || true
+            if grep -Fq "package=\"$package\"" ui.xml && grep -Fq 'text="Get Started"' ui.xml; then
+              adb shell pidof "$package" | grep -E '[0-9]+'
+              exit 0
+            fi
+            sleep 2
+          done
+          adb logcat -b crash -d
+          exit 1
