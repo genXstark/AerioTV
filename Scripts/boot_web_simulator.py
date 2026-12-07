@@ -7,7 +7,20 @@ import subprocess
 
 def boot_simulator(family="iPhone"):
     sim = ["xcrun", "simctl"]
-    inventory = subprocess.check_output(sim + ["list", "devices", "available", "-j"], timeout=210)
+    command = sim + ["list", "devices", "available", "-j"]
+    try:
+        inventory = subprocess.check_output(command, timeout=180)
+    except subprocess.TimeoutExpired:
+        if os.environ.get("GITHUB_ACTIONS") != "true":
+            raise
+        # On a fresh, single-use Mac this first call sometimes blocks before
+        # any device is booted. Restart the runner user's simulator service once.
+        import getpass
+        print("Restarting this runner's stalled CoreSimulator service", flush=True)
+        subprocess.run(["killall", "-TERM", "-u", getpass.getuser(),
+                        "com.apple.CoreSimulator.CoreSimulatorService"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+        inventory = subprocess.check_output(command, timeout=300)
     devices = json.loads(inventory)["devices"]
     runtimes = list(reversed(devices.items()))
     preferred = os.environ.get("WOLVES_IOS_RUNTIME")
