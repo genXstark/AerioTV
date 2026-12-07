@@ -81,11 +81,23 @@
       metrics.compatible_hls=Boolean(localKey);
       metrics.player=engine?'hls.js':'Safari';
       const pos=video.currentTime;
+      if (kind === 'movie') {
+        const box = video.getBoundingClientRect();
+        window.wolvesMovieArea = [window.screenX + box.x + box.width * .27,
+          window.screenY + window.outerHeight - window.innerHeight + box.y + box.height * .30,
+          box.width * .46, box.height * .38].map(Math.round);
+      }
       let frames=0,prev=performance.now(),gap=0,waits=0,id,waitAt=null,waitMs=0;
       // Sampling a canvas forces a synchronous GPU readback on Safari. Count
       // presented frames without interrupting the decoder during the timed test.
       const qualityBefore = video.getVideoPlaybackQuality?.();
-      const frame=now=>{frames++;gap=Math.max(gap,now-prev);prev=now;id=video.requestVideoFrameCallback(frame)};
+      let firstPresented, lastPresented;
+      const frame=(now,metadata)=>{
+        frames++;gap=Math.max(gap,now-prev);prev=now;
+        firstPresented ??= metadata.presentedFrames;
+        lastPresented=metadata.presentedFrames;
+        id=video.requestVideoFrameCallback(frame);
+      };
       const wait=()=>{if(waitAt===null){waits++;waitAt=performance.now()}};
       const resume=()=>{if(waitAt!==null){waitMs+=performance.now()-waitAt;waitAt=null}};
       video.addEventListener('waiting',wait);video.addEventListener('playing',resume);
@@ -99,6 +111,8 @@
       video.removeEventListener('loadedmetadata',observeFrames);resume();video.removeEventListener('waiting',wait);video.removeEventListener('playing',resume);video.cancelVideoFrameCallback(id);
       gap=Math.max(gap,performance.now()-prev);
       Object.assign(metrics,{frames,waits,wait_ms:Math.round(waitMs),max_observed_frame_gap_ms:Math.round(gap),media_seconds:+(video.currentTime-pos).toFixed(2)});
+      window.wolvesMovieArea = null;
+      if (Number.isFinite(lastPresented)) metrics.compositor_frames = lastPresented - firstPresented + 1;
       const qualityAfter = video.getVideoPlaybackQuality?.();
       if (qualityBefore && qualityAfter) {
         metrics.decoded_frames = qualityAfter.totalVideoFrames - qualityBefore.totalVideoFrames;
@@ -112,6 +126,7 @@
       }
     }catch{metrics.failed=true;metrics.media_error=video.error?.code||0}
     finally{
+      window.wolvesMovieArea = null;
       names.forEach(name=>video.removeEventListener(name,record));
       video.removeEventListener('loadedmetadata',observeFirst);
       clearInterval(watchEngine);

@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -75,6 +76,57 @@ def profiles_for(cases):
     return profiles
 
 
+def observe_tab(execute, sample_movie):
+    """Count actual changes in the Mac video rectangle if the browser callbacks pause."""
+    with tempfile.TemporaryDirectory() as folder:
+        clip = Path(folder) / "video.mov"
+        capture = None
+        result = None
+        started = time.monotonic()
+        try:
+            while time.monotonic() - started < 245:
+                state = execute("return {result:window.wolvesPlaybackResult||null, area:window.wolvesMovieArea||null}")
+                result = state["result"]
+                if result is not None:
+                    break
+                area = state["area"]
+                if (sample_movie and capture is None and isinstance(area, list) and len(area) == 4
+                        and all(isinstance(i, int) and 0 <= i < 20000 for i in area)
+                        and min(area[2:]) > 20 and shutil.which("ffmpeg")):
+                    capture = subprocess.Popen(["screencapture","-x","-R",",".join(map(str,area)),
+                                                "-V","8",str(clip)],
+                                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                time.sleep(1)
+            if result is None:
+                return {"failed_stage":"Timed out waiting for the UI measurements"}
+            movie = next((s for s in result.get("samples",[]) if s["kind"] == "movie"), None)
+            if sample_movie and movie:
+                observation = {"recorded":False}
+                if capture and capture.poll() == 0 and clip.is_file():
+                    decoded = subprocess.run(["ffmpeg","-nostdin","-v","error","-i",str(clip),"-an","-t","8",
+                                              "-vf","fps=4,scale=32:18","-pix_fmt","gray","-f","rawvideo","pipe:1"],
+                                             capture_output=True, timeout=30)
+                    frames = [decoded.stdout[i:i+576] for i in range(0,len(decoded.stdout)-575,576)]
+                    if decoded.returncode == 0 and len(frames) >= 24:
+                        gaps = [sum(abs(a-b) for a,b in zip(x,y))/576 for x,y in zip(frames,frames[1:])]
+                        changed = [i for i,difference in enumerate(gaps,1) if difference >= .75]
+                        marks = [0,*changed,len(frames)-1]
+                        observation = {"recorded":True,"samples":len(frames),"changes":len(changed),
+                                       "longest_gap_s":max(b-a for a,b in zip(marks,marks[1:]))/4}
+                movie["screen_motion"] = observation
+                slow_callbacks = movie.get("max_observed_frame_gap_ms",0) > 2500
+                optical_pass = (observation["recorded"] and observation["changes"] >= 10
+                                and observation["longest_gap_s"] <= 2.5)
+                if slow_callbacks and not optical_pass:
+                    movie["failed"] = True
+                    result["failed_stage"] = "UHD picture continuity"
+            return result
+        finally:
+            if capture and capture.poll() is None:
+                capture.terminate()
+                capture.wait(timeout=10)
+
+
 def measure(platform, cases, source, directory):
     caps = {"browserName": "Safari", "platformName": "iOS" if platform == "iphone" else "macOS"}
     if platform == "iphone":
@@ -102,15 +154,7 @@ def measure(platform, cases, source, directory):
             # Pass the encrypted fixture directly into this isolated automation session.
             # The production player uses its normal login and media endpoints.
             execute(source, [profile])
-            deadline = time.monotonic() + 245
-            result = None
-            while time.monotonic() < deadline:
-                result = execute("return window.wolvesPlaybackResult || null")
-                if result is not None:
-                    break
-                time.sleep(2)
-            if result is None:
-                result = {"failed_stage": "Timed out waiting for the UI measurements"}
+            result = observe_tab(execute, platform == "mac" and name == "Racoon")
             result.update(origin=ORIGIN, service=name, browser=session["capabilities"].get("browserVersion"),
                           platform=platform)
             (directory / f"{platform}-{name}.json").write_text(json.dumps(result, indent=2))
