@@ -292,7 +292,7 @@ final class InstallTests: XCTestCase {
 #else
         let safari = XCUIApplication(bundleIdentifier: "com.apple.Safari")
         safari.activate()
-        let menu = safari.menuBars.menuBarItems["File"]
+        let menu = safari.menuBars.firstMatch.menuBarItems["File"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 45), "Safari File menu is available")
         menu.click()
         let dock = safari.menuItems.matching(NSPredicate(format: "title BEGINSWITH[c] 'Add to Dock' OR label BEGINSWITH[c] 'Add to Dock'")).firstMatch
