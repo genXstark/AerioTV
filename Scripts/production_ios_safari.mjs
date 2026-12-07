@@ -17,11 +17,12 @@ if (process.argv[2] === '--check-simulator') {
   console.log('Mobile Safari Web Inspector socket ready on iOS ' + version);
   process.exit(0);
 }
-const driver = createRemoteDebugger({
+const createInspector = () => createRemoteDebugger({
   bundleId: 'com.apple.mobilesafari', isSafari: true, platformVersion: version, socketPath,
   garbageCollectOnExecute: false, logAllCommunication: false, logAllCommunicationHexDump: false,
   pageReadyTimeout: 30000, targetCreationTimeoutMs: 65000
 }, false);
+let driver;
 const execute = (script, args = []) => driver.executeAtom('execute_script', [script, args]);
 let contents = '';
 for await (const chunk of process.stdin) contents += chunk;
@@ -33,9 +34,17 @@ try {
   execFileSync('xcrun', ['simctl', 'openurl', udid, address], {timeout: 90000});
   stage = 'connecting to Web Inspector';
   for (let attempt = 0; attempt < 3 && !attached; attempt++) {
-    const apps = await driver.connect(30000);
-    if (apps && Object.keys(apps).length) attached = true;
-    else { await driver.disconnect(); await wait(1000); }
+    driver = createInspector();
+    try {
+      const apps = await driver.connect(30000);
+      attached = Boolean(apps && Object.keys(apps).length);
+    } catch {
+      // The simulator can publish its socket before Mobile Safari accepts the connection.
+    }
+    if (!attached) {
+      await driver.disconnect().catch(() => {});
+      await wait(1000);
+    }
   }
   if (!attached) throw new Error('Mobile Safari did not connect to Web Inspector');
   stage = 'finding the production tab';
