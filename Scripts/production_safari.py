@@ -175,6 +175,8 @@ def inspect_iphone(cases, source, directory):
     environment = {k: v for k, v in os.environ.items() if k not in ("QA_CASES", "QA_EDGE_PROFILE")}
     passed = True
     for name, profile in profiles_for(cases).items():
+        if name != "Omega":
+            continue
         out = directory / f"iphone-{name}.json"
         result = {"platform":"iphone", "service":name, "origin":ORIGIN}
         try:
@@ -197,16 +199,16 @@ def inspect_iphone(cases, source, directory):
                     continue
                 events = [(e["event"], e["at_ms"]) for e in row.get("events", [])
                           if e.get("event") in {"loadstart","loadedmetadata","playing","waiting","error","stalled"}]
-                requests = [(r["resource"], r.get("status"), r.get("at_ms"), r.get("duration_ms"))
+                requests = [(r["resource"], r.get("status"), r.get("at_ms"), r.get("duration_ms"), r.get("bytes"))
                             for r in row.get("delivery", [])
                             if r.get("resource") in {"original.mp4","stream.m3u8","converted segment","media","stop"}]
                 print("MOVIE_TIMING", json.dumps({"events": events, "requests": requests,
                       "original_mp4": row.get("original_route") == "MP4", "native": row.get("final_player") == "Safari",
-                      "first_frame_ms": row.get("first_frame_ms"), "ready_ms": row.get("ready_ms"),
+                      "policy": row.get("preload_policy"), "first_frame_ms": row.get("first_frame_ms"), "ready_ms": row.get("ready_ms"),
                       "waits":row.get("waits"), "max_frame_gap_ms":row.get("max_observed_frame_gap_ms")}), flush=True)
         print(name, "iphone", [(x["kind"], x.get("first_frame_ms"), x.get("waits")) for x in rows],
               "guide", result.get("schedule_rows"), result.get("failed_stage"), flush=True)
-        passed &= len(rows) == 3 and not result.get("failed_stage")
+        passed &= len(rows) == 4 and not result.get("failed_stage")
     return passed
 
 

@@ -216,7 +216,15 @@
           await measure('episode',rowFor(access.episode_id));
         }else{
           await until(()=>rowFor(access.movie_id),35000);
-          await measure('movie',rowFor(access.movie_id));
+          const filmButton=rowFor(access.movie_id);
+          video.preload='auto';
+          await measure('movie',filmButton);
+          result.samples[result.samples.length-1].preload_policy='auto';
+          document.getElementById('stop').click();
+          await localRelease;
+          video.preload='none';
+          await measure('movie',filmButton);
+          result.samples[result.samples.length-1].preload_policy='none';
         }
       }catch{result.samples.push({kind:view,failed:true})}
     }
