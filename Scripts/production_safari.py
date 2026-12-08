@@ -191,6 +191,19 @@ def inspect_iphone(cases, source, directory):
             result["failed_stage"] = str(error) if type(error) is RuntimeError else type(error).__name__
             out.write_text(json.dumps(result, indent=2))
         rows = result.get("samples", [])
+        if name == "Omega":
+            for row in rows:
+                if row.get("kind") != "movie":
+                    continue
+                events = [(e["event"], e["at_ms"]) for e in row.get("events", [])
+                          if e.get("event") in {"loadstart","loadedmetadata","playing","waiting","error","stalled"}]
+                requests = [(r["resource"], r.get("status"), r.get("at_ms"), r.get("duration_ms"))
+                            for r in row.get("delivery", [])
+                            if r.get("resource") in {"original.mp4","stream.m3u8","converted segment","media","stop"}]
+                print("MOVIE_TIMING", json.dumps({"events": events, "requests": requests,
+                      "original_mp4": row.get("original_route") == "MP4", "native": row.get("final_player") == "Safari",
+                      "first_frame_ms": row.get("first_frame_ms"), "ready_ms": row.get("ready_ms"),
+                      "waits":row.get("waits"), "max_frame_gap_ms":row.get("max_observed_frame_gap_ms")}), flush=True)
         print(name, "iphone", [(x["kind"], x.get("first_frame_ms"), x.get("waits")) for x in rows],
               "guide", result.get("schedule_rows"), result.get("failed_stage"), flush=True)
         passed &= len(rows) == 3 and not result.get("failed_stage")
