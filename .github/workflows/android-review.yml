@@ -1,19 +1,12 @@
-name: Wolves TV Android review
+name: Wolves TV Android candidate
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/android-review.yml
-      - Scripts/Fixtures/android-review.enc
-      - Scripts/Fixtures/android-toolchain.gradle
-      - Scripts/Fixtures/android-toolchain.zip
 permissions:
   contents: read
 jobs:
-  android:
+  verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,67 +15,44 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - name: Open the versioned review source
-        env:
-          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
+      - name: Check the candidate source archive
         run: |
           set -euo pipefail
-          src="$RUNNER_TEMP/wolves-source.zip"
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/android-review.enc -out "$src" -pass env:QA_SITE_KEY
-          echo "4c43fe07a65ab42194fa1c91d02aba6321a4c2c1124168033af8e13f34dc9c32  $src" | sha256sum -c -
-          unzip -q "$src" -d "$RUNNER_TEMP/wolves"
-          mv "$RUNNER_TEMP/wolves/core" "$RUNNER_TEMP/wolves/android/playback-core"
-          chmod +x "$RUNNER_TEMP/wolves/android/gradlew" "$RUNNER_TEMP/wolves/android/playback-core/gradlew"
-      - name: Prepare the pinned Gradle toolchain plugin
+          echo "1e9d20a687505c5f7c4479e7c6a2bbd36535b0b714b8b64d7c71d4df044c546c  Review/Android/source.zip" | sha256sum -c -
+          unzip -q Review/Android/source.zip -d source
+      - name: Build both Android architectures and run the release source tests
+        working-directory: source
+        shell: bash
         run: |
           set -euo pipefail
-          plugin="$GITHUB_WORKSPACE/Scripts/Fixtures/android-toolchain.zip"
-          echo "0c3863d4e039c92407c67f9d26df64ea5d0cea14bf869e8737666e98ee0687a0  $plugin" | sha256sum -c -
-          unzip -q "$plugin" -d "$RUNNER_TEMP/wolves-toolchain"
-      - name: Build and test both Android TV variants
-        run: |
-          set -euo pipefail
+          chmod +x gradlew playback-core/gradlew
+          echo "b93cbf576f3f85bd2c665d8bd57fe3cd021d13f697797fd842361543877b4a5c  tools/review/android-toolchain.zip" | sha256sum -c -
+          unzip -q tools/review/android-toolchain.zip -d "$RUNNER_TEMP/wolves-toolchain"
           export WOLVES_QA_TOOLCHAIN_REPO="$RUNNER_TEMP/wolves-toolchain/m2"
-          cd "$RUNNER_TEMP/wolves/android"
-          ./gradlew --init-script "$GITHUB_WORKSPACE/Scripts/Fixtures/android-toolchain.gradle" --no-daemon --max-workers=2 --console=plain \
-            -Pkotlin.daemon.jvmargs=-Xmx4g \
-            :playback-core:player-core:testDebugUnitTest \
-            :app:testStandardDebugUnitTest \
-            :playback-core:core:testDebugUnitTest \
-            :app:assembleX86_64Release :app:assembleStandardRelease
-      - name: Verify Android tests and APK contents
-        run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-          from zipfile import ZipFile
+          export WOLVES_PRODUCTION=1
+          export VERSION_CODE=10004 VERSION_NAME=1.0.4
+          export WOLVES_TEST_MAVEN="$RUNNER_TEMP/wolves-test-maven"
+          runtime=org/robolectric/nativeruntime-dist-compat/1.0.20
+          artifact=nativeruntime-dist-compat-1.0.20
+          mkdir -p "$WOLVES_TEST_MAVEN/$runtime"
+          for extension in pom jar; do
+            curl --fail --silent --show-error --location "https://maven-central.storage-download.googleapis.com/maven2/$runtime/$artifact.$extension" -o "$WOLVES_TEST_MAVEN/$runtime/$artifact.$extension"
+          done
+          echo "f25c88ce3a02c5f88cf2fb474c2e9c220ec5fa7ba3ac3deeef3d6d26d7861385  $WOLVES_TEST_MAVEN/$runtime/$artifact.jar" | sha256sum -c -
+          echo "6ed047e73f94de759b41f00a731f3f21a627881561262f74110a59273b238362  $WOLVES_TEST_MAVEN/$runtime/$artifact.pom" | sha256sum -c -
+          cat > "$RUNNER_TEMP/wolves-runtime.gradle" <<'GRADLE'
+          settingsEvaluated { settings ->
+              def repositories = settings.dependencyResolutionManagement.repositories
+              def runtimeMirror = repositories.maven {
+                  name = 'VerifiedRobolectricRuntime'
+                  url = new File(System.getenv('WOLVES_TEST_MAVEN')).toURI()
+              }
+              repositories.exclusiveContent {
+                  forRepositories(runtimeMirror)
+                  filter { includeModule('org.robolectric', 'nativeruntime-dist-compat') }
+              }
+          }
+          GRADLE
+          ./gradlew --init-script tools/review/android-toolchain.gradle --init-script "$RUNNER_TEMP/wolves-runtime.gradle" --no-daemon --max-workers=2 --console=plain -Pkotlin.daemon.jvmargs=-Xmx4g :app:testStandardDebugUnitTest :playback-core:core:testDebugUnitTest :playback-core:player-core:testDebugUnitTest :app:assembleStandardRelease :app:assembleX86_64Release
+          python3 tools/review/verify_build.py
 
-          root = Path(os.environ['RUNNER_TEMP']) / 'wolves'
-          targets = [
-              ('Android app', 'android/app/build/test-results/testStandardDebugUnitTest', 274),
-              ('Playback core', 'android/playback-core/player-core/build/test-results/testDebugUnitTest', 526),
-              ('Core and remote shortcuts', 'android/playback-core/core/build/test-results/testDebugUnitTest', None),
-          ]
-          summary = []
-          for name, folder, expected in targets:
-              suites = [ET.parse(p).getroot() for p in (root / folder).glob('TEST-*.xml')]
-              totals = {k: sum(int(s.get(k, 0)) for s in suites) for k in ('tests', 'errors', 'failures', 'skipped')}
-              if expected is None:
-                  if not any(r.get('name','').endswith('RemoteGuideShortcutTest') for r in suites) or totals['tests'] < 2:
-                      raise SystemExit('Core results must include the remote shortcut suite')
-                  expected = totals['tests']
-              if totals != dict(tests=expected, errors=0, failures=0, skipped=0):
-                  raise SystemExit(f'{name} failed verification: {totals}')
-              summary.append(f'{name}: {expected} passed')
-          for flavor, expected in [('standard', {'arm64-v8a', 'armeabi-v7a'}), ('x86_64', {'x86_64'})]:
-              folder = root / 'android/app/build/outputs/apk' / flavor / 'release'
-              apk, = folder.glob('*.apk')
-              with ZipFile(apk) as package:
-                  libs = {n.split('/')[1] for n in package.namelist() if n.startswith('lib/') and n.endswith('.so')}
-                  if libs != expected or package.testzip() is not None:
-                      raise SystemExit(f'Unexpected {flavor} package contents')
-              summary.append(f'{flavor} APK verified for {", ".join(sorted(libs))}')
-          print('\n'.join(summary))
-          Path(os.environ['GITHUB_STEP_SUMMARY']).write_text('\n\n'.join(summary))
-          PY
