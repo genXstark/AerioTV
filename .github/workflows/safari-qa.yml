@@ -1,99 +1,45 @@
-name: Apple Safari demo
+name: Wolves TV production Safari playback
 on:
   workflow_dispatch:
-    inputs:
-      apple_silicon:
-        description: Run on a standard Apple Silicon Mac
-        type: boolean
-        default: true
-      clock:
-        description: Measure the timestamped stream and eight-second outage
-        type: boolean
-        default: true
-      providers:
-        description: Test the two authorized services in desktop Safari
-        type: boolean
-        default: false
-concurrency:
-  group: ${{ inputs.providers && 'wolves-review-provider-slots' || format('wolves-review-fixture-{0}', github.run_id) }}
-  cancel-in-progress: false
 permissions:
   contents: read
+concurrency:
+  group: wolves-review-provider-slots
+  cancel-in-progress: false
 jobs:
-  safari:
-    runs-on: ${{ inputs.apple_silicon && 'macos-26' || 'macos-26-intel' }}
+  playback:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        platform: [mac, iphone]
+    runs-on: ${{ matrix.platform == 'iphone' && 'macos-15' || 'macos-15-intel' }}
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-    timeout-minutes: 45
+      WOLVES_IOS_RUNTIME: '18.5'
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Prepare local review build
-        env:
-          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
-        run: |
-          set -eu
-          test -n "$QA_SITE_KEY" || { echo "The review fixture key is required"; exit 1; }
-          "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/web-qa.enc -out "$RUNNER_TEMP/qa-site.zip" -pass env:QA_SITE_KEY
-          echo "71d225478e4f5a191ab7785c26e19057cd8683badc4b9e68982c2509942ab37d  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
-          python3 - <<'PY'
-          import os, zipfile
-          from pathlib import Path
-          tmp=Path(os.environ['RUNNER_TEMP'])
-          with zipfile.ZipFile(tmp/'qa-site.zip') as zip:
-              for info in zip.infolist():
-                  if not info.is_dir():
-                      target=tmp/'qa-site'/info.filename.replace(chr(92),'/')
-                      target.parent.mkdir(parents=True,exist_ok=True)
-                      target.write_bytes(zip.read(info))
-          PY
-      - name: Locate the media encoder
-        run: command -v ffmpeg || brew install ffmpeg
-      - name: macOS Safari
-        if: ${{ !inputs.providers }}
-        run: python3 Scripts/apple_web_qa.py mac ${{ !inputs.clock && '--capture' || '' }}
-      - name: Measure macOS source-to-screen delay and recovery
-        if: ${{ !cancelled() && !inputs.providers && inputs.clock }}
-        run: python3 Scripts/apple_web_qa.py mac --clock
-      - name: Check provider one in Safari
-        if: ${{ !cancelled() && inputs.providers }}
-        env:
-          QA_CASES: ${{ secrets.QA_CASES }}
-          QA_PROVIDER: '1'
-        run: python3 Scripts/apple_web_qa.py mac
-      - name: Check provider two in Safari
-        if: ${{ !cancelled() && inputs.providers }}
-        env:
-          QA_CASES: ${{ secrets.QA_CASES }}
-          QA_PROVIDER: '2'
-        run: python3 Scripts/apple_web_qa.py mac
-      - name: Start the iPhone simulator
-        id: simulator
-        if: ${{ !cancelled() }}
+      - name: Enable Safari automation
+        run: sudo /usr/bin/safaridriver --enable
+      - name: Start the iPhone Simulator
+        if: matrix.platform == 'iphone'
         run: python3 Scripts/boot_web_simulator.py
-      - name: iPhone Safari
-        if: ${{ !cancelled() && steps.simulator.outcome == 'success' && !inputs.providers }}
-        run: python3 Scripts/apple_web_qa.py iphone ${{ !inputs.clock && '--capture' || '' }}
-      - name: Measure iPhone source-to-screen delay and recovery
-        if: ${{ !cancelled() && steps.simulator.outcome == 'success' && !inputs.providers && inputs.clock }}
-        run: python3 Scripts/apple_web_qa.py iphone --clock
-      - name: Check provider one on iPhone
-        if: ${{ !cancelled() && steps.simulator.outcome == 'success' && inputs.providers }}
-        env:
-          QA_CASES: ${{ secrets.QA_CASES }}
-          QA_PROVIDER: '1'
-        run: python3 Scripts/apple_web_qa.py iphone
-      - name: Check provider two on iPhone
-        if: ${{ !cancelled() && steps.simulator.outcome == 'success' && inputs.providers }}
-        env:
-          QA_CASES: ${{ secrets.QA_CASES }}
-          QA_PROVIDER: '2'
-        run: python3 Scripts/apple_web_qa.py iphone
-      - name: Save synthetic playback results
-        if: always()
-        uses: actions/upload-artifact@v4
+      - uses: actions/setup-node@v4
+        if: matrix.platform == 'iphone'
         with:
-          name: safari-demo
-          path: ${{ runner.temp }}/safari-results/
-          retention-days: 2
+          node-version: '24'
+      - name: Prepare Mobile Safari inspection on the simulator
+        if: matrix.platform == 'iphone'
+        run: |
+          client="$RUNNER_TEMP/wolves-iphone"
+          mkdir -p "$client"
+          npm install --prefix "$client" --ignore-scripts --no-audit --no-fund appium-remote-debugger@19.1.40
+          cp Scripts/production_ios_safari.mjs "$client/"
+          node "$client/production_ios_safari.mjs" --check-simulator
+          echo "WOLVES_IOS_INSPECTOR=$client/production_ios_safari.mjs" >> "$GITHUB_ENV"
+      - name: Verify live channels and on-demand playback in Safari
+        env:
+          QA_CASES: ${{ secrets.QA_CASES }}
+        run: python3 Scripts/production_safari.py ${{ matrix.platform }}
