@@ -1,53 +1,36 @@
-name: Apple web app installation
+name: Wolves TV public Safari installation
 on:
   workflow_dispatch:
-    inputs:
-      apple_silicon:
-        description: Use a standard Apple Silicon runner when capacity allows
-        type: boolean
-        default: true
 permissions:
   contents: read
 jobs:
   install:
-    runs-on: ${{ inputs.apple_silicon && 'macos-26' || 'macos-26-intel' }}
+    runs-on: macos-15-intel
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-    timeout-minutes: 38
+      WOLVES_IOS_RUNTIME: '18.5'
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [macOS, iOS, iPad]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Prepare local review build
-        env:
-          QA_SITE_KEY: ${{ secrets.QA_SITE_KEY }}
+          ref: 49287e6fbbd4d39cab6a69ba838506708e0f9d9e
+      - name: Prepare XcodeGen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Prepare simulator touch input
+        if: matrix.platform == 'iOS'
         run: |
-          set -eu
-          test -n "$QA_SITE_KEY" || { echo "The review fixture key is required"; exit 1; }
-          "$(brew --prefix openssl@3)/bin/openssl" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in Scripts/Fixtures/web-qa.enc -out "$RUNNER_TEMP/qa-site.zip" -pass env:QA_SITE_KEY
-          echo "71d225478e4f5a191ab7785c26e19057cd8683badc4b9e68982c2509942ab37d  $RUNNER_TEMP/qa-site.zip" | shasum -a 256 -c -
-          python3 - <<'PY'
-          import os, zipfile
-          from pathlib import Path
-          tmp=Path(os.environ['RUNNER_TEMP'])
-          with zipfile.ZipFile(tmp/'qa-site.zip') as zip:
-              for info in zip.infolist():
-                  if not info.is_dir():
-                      target=tmp/'qa-site'/info.filename.replace(chr(92),'/')
-                      target.parent.mkdir(parents=True,exist_ok=True)
-                      target.write_bytes(zip.read(info))
-          PY
-      - name: Locate XcodeGen
-        run: command -v xcodegen || brew install xcodegen
-      - name: Verify Safari Add to Dock
-        run: python3 Scripts/InstallQA/run.py macOS
-      - name: Verify Safari Add to Home Screen and launch
-        if: ${{ !cancelled() }}
-        run: python3 Scripts/InstallQA/run.py iOS
-      - name: Save installation evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: installation-evidence
-          path: ${{ runner.temp }}/install-results/
-          retention-days: 2
+          mkdir -p "$RUNNER_TEMP/axe"
+          cd "$RUNNER_TEMP/axe"
+          curl --fail --silent --show-error --location --output axe.tar.gz https://github.com/cameroncooke/AXe/releases/download/v1.6.0/AXe-macOS-v1.6.0-universal.tar.gz
+          echo 'ba9af0e88ebc4de0ef1b3f11046e66cd57ba7b155f9c968e226eddbe5c73c70e  axe.tar.gz' | shasum -a 256 -c -
+          tar -xzf axe.tar.gz
+          for framework in Frameworks/*.framework; do codesign --force --sign - --timestamp=none "$framework"; done
+          codesign --force --sign - --timestamp=none ./axe
+          ./axe --version
+          echo "$RUNNER_TEMP/axe" >> "$GITHUB_PATH"
+      - name: Install and launch the HTTPS player
+        run: python3 Scripts/InstallQA/run.py ${{ matrix.platform }} --production
