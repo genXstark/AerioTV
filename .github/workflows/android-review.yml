@@ -18,7 +18,7 @@ jobs:
       - name: Check the candidate source archive
         run: |
           set -euo pipefail
-          echo "1e9d20a687505c5f7c4479e7c6a2bbd36535b0b714b8b64d7c71d4df044c546c  Review/Android/source.zip" | sha256sum -c -
+          echo "af0205f20a62996a36ddbf1e0e4f0fdcf032bc5b82430e88cc62f0e3ac26678e  Review/Android/source.zip" | sha256sum -c -
           unzip -q Review/Android/source.zip -d source
       - name: Build both Android architectures and run the release source tests
         working-directory: source
