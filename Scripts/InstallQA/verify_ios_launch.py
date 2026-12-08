@@ -107,6 +107,7 @@ def run_mobile_test(args, project, udid, results):
     # now-backgrounded SpringBoard. Observe the named native icon tap and
     # the dashboard on the simulator screen from the host in that case.
     tapped = threading.Event()
+    test_started = threading.Event()
     screen_size = None
     proc = subprocess.Popen(args, cwd=project, start_new_session=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -115,6 +116,8 @@ def run_mobile_test(args, project, udid, results):
         nonlocal screen_size
         for line in proc.stdout:
             print(line, end="", flush=True)
+            if "Test Case" in line and "testInstall" in line and "started" in line:
+                test_started.set()
             size = re.search(r"Host opening installed Wolves TV icon at screen size (\d+)x(\d+)", line)
             if size:
                 screen_size = tuple(map(int, size.groups()))
@@ -123,10 +126,17 @@ def run_mobile_test(args, project, udid, results):
 
     thread = threading.Thread(target=monitor, daemon=True)
     thread.start()
-    deadline = time.monotonic() + 790
+    # A cold simulator can spend most of the build budget compiling and launching XCTest.
+    # Start the UI budget at testInstall so Safari has time to finish the actual gestures.
+    started = time.monotonic()
+    deadline = started + 790
+    ui_deadline_set = False
     last_host_touch = 0.0
     try:
         while proc.poll() is None:
+            if test_started.is_set() and not ui_deadline_set:
+                deadline = min(started + 1200, time.monotonic() + 600)
+                ui_deadline_set = True
             if time.monotonic() >= deadline:
                 raise TimeoutError("The simulator installation did not finish")
             if screen_size is not None and not tapped.is_set():

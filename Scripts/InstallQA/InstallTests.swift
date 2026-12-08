@@ -9,7 +9,6 @@ final class InstallTests: XCTestCase {
 #if os(iOS)
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         let host = XCUIApplication()
-        let library = safari.buttons["Playlist"]
         host.launch()
         func screenCoordinate(_ item: XCUIElement) -> XCUICoordinate? {
             let frame = item.frame.intersection(safari.frame)
@@ -18,28 +17,49 @@ final class InstallTests: XCTestCase {
                 CGVector(dx: frame.midX - safari.frame.minX, dy: frame.midY - safari.frame.minY)
             )
         }
+        func screenWords() -> [(String, CGPoint)] {
+            let screen = XCUIScreen.main.screenshot().image
+            guard let pixels = screen.cgImage else { return [] }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.recognitionLanguages = ["en-US"]
+            request.minimumTextHeight = 0.003
+            guard (try? VNImageRequestHandler(cgImage: pixels).perform([request])) != nil else { return [] }
+            return (request.results ?? []).compactMap { result in
+                guard let name = result.topCandidates(1).first?.string else { return nil }
+                let box = result.boundingBox
+                let point = CGPoint(x: box.midX, y: 1 - box.midY)
+                return (name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), point)
+            }
+        }
         let open = host.buttons["Open Wolves TV in Safari"]
         XCTAssertTrue(open.waitForExistence(timeout: 20), host.debugDescription)
+        var dashboardVisible = false
         for _ in 0..<2 {
-            if library.exists && library.isHittable { break }
             host.activate()
             open.tap()
             if !safari.wait(for: .runningForeground, timeout: 12) {
-                // A newly booted simulator can leave the launcher in front of the opened tab.
                 safari.activate()
             }
             XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 35), "Safari came to the foreground")
-            let limit = Date().addingTimeInterval(45)
+            // Safari can open before its accessibility server is ready. First-use
+            // prompts also disappear while XCTest is calculating their hit points.
+            let limit = Date().addingTimeInterval(60)
             repeat {
-                if library.waitForExistence(timeout: 2) && library.isHittable { break }
-                for name in ["Continue", "Not Now", "Start Browsing"] {
-                    let item = safari.buttons[name].firstMatch
-                    // First-use tips can dismiss themselves during XCTest's interruption handling.
-                    if item.exists && item.isHittable { screenCoordinate(item)?.tap() }
+                let lines = screenWords()
+                let text = lines.map { $0.0 }.joined(separator: " ")
+                if text.contains("playlist") && (text.contains("movie") || text.contains("live tv") || text.contains("channel")) {
+                    dashboardVisible = true
+                    break
                 }
+                if let welcome = lines.first(where: { ["continue", "not now", "start browsing"].contains($0.0) }) {
+                    safari.coordinate(withNormalizedOffset: CGVector(dx: welcome.1.x, dy: welcome.1.y)).tap()
+                }
+                Thread.sleep(forTimeInterval: 0.7)
             } while Date() < limit
+            if dashboardVisible { break }
         }
-        XCTAssertTrue(library.exists && library.isHittable, safari.debugDescription)
+        XCTAssertTrue(dashboardVisible, "Safari must display the Wolves TV player before opening Share")
         func action(_ name: String) -> XCUIElement {
             safari.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", name)).firstMatch
         }
@@ -62,9 +82,9 @@ final class InstallTests: XCTestCase {
         let displaySize = safari.frame.size
         let tablet = UIDevice.current.userInterfaceIdiom == .pad || safari.frame.width > 700
         let toolbarShare = safari.buttons["ShareButton"].firstMatch
-        if tablet && toolbarShare.waitForExistence(timeout: 12) &&
+        if toolbarShare.waitForExistence(timeout: 8) &&
             !toolbarShare.frame.intersection(safari.frame).isEmpty {
-            // On iPad the toolbar can expose a visible ShareButton while the
+            // The toolbar can expose a visible ShareButton while the
             // generic Share match reports non-hittable and there is no More menu.
             tapFrame(toolbarShare)
         } else {
@@ -107,21 +127,6 @@ final class InstallTests: XCTestCase {
         }
         // iPad presents the action list in a popover anchored to the toolbar.
         // Use that region for both OCR and scrolling instead of the iPhone sheet coordinates.
-        func screenWords() -> [(String, CGPoint)] {
-            let screen = XCUIScreen.main.screenshot().image
-            guard let pixels = screen.cgImage else { return [] }
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.recognitionLanguages = ["en-US"]
-            request.minimumTextHeight = 0.003
-            guard (try? VNImageRequestHandler(cgImage: pixels).perform([request])) != nil else { return [] }
-            return (request.results ?? []).compactMap { result in
-                guard let name = result.topCandidates(1).first?.string else { return nil }
-                let box = result.boundingBox
-                let point = CGPoint(x: box.midX, y: 1 - box.midY)
-                return (name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), point)
-            }
-        }
         func popoverCoordinate(_ point: CGPoint, above: CGFloat = 0) -> XCUICoordinate {
             safari.coordinate(withNormalizedOffset: CGVector(dx: point.x, dy: point.y - above))
         }
